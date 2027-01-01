@@ -1,0 +1,13 @@
+{
+  "name": "factory",
+  "displayName": "Factory",
+  "version": "1.4.0",
+  "description": "Spec-driven software factory for Claude Code: plan, build, cross-model review, evals, and a local cockpit.",
+  "author": {
+    "name": "Rui Machado / Maio Labs"
+  },
+  "homepage": "https://github.com/ruimachado-orbit/claude-software-factory",
+  "repository": "https://github.com/ruimachado-orbit/claude-software-factory",
+  "license": "Apache-2.0",
+  "keywords": ["factory", "spec", "evals", "review", "cockpit"]
+}

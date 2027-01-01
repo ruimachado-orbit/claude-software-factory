@@ -1,0 +1,15 @@
+{
+  "name": "claude-software-factory",
+  "description": "Software factory plugin for Claude Code",
+  "owner": {
+    "name": "Rui Machado / Maio Labs"
+  },
+  "plugins": [
+    {
+      "name": "factory",
+      "source": "./",
+      "description": "Spec-driven software factory: plan, build, cross-model review, evals, and a local cockpit.",
+      "version": "1.4.0"
+    }
+  ]
+}

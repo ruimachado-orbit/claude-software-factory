@@ -1,0 +1,594 @@
+#!/usr/bin/env python3
+"""Live cockpit for the software factory, read from Claude Code's own transcripts.
+
+  cockpit.py               start it in the background (if needed) and open the browser
+  cockpit.py --no-open     start it and only print the address
+  cockpit.py --stop        stop it
+  cockpit.py --json        print the state once, without a server
+  cockpit.py --watch ID    one JSON line for each phase change of a run, for the shared dashboard; ends with the launch
+  cockpit.py --cloud       rebuild cloud/index.html, the shared dashboard, from cockpit.html
+
+It listens on this machine only and needs the token in the address. It never controls an agent:
+the only thing it writes is your verdict on a delivery (~/.claude/factory/verdicts.json).
+"""
+import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
+from datetime import datetime
+
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
+PORT = int(os.environ.get("FACTORY_PORT", "8787"))
+PAGE = pathlib.Path(__file__).with_name("cockpit.html")
+
+# USD per million tokens: input, 5 min cache write, 1 h cache write, cache read, output.
+# https://platform.claude.com/docs/en/about-claude/pricing, read on 2026-12-30.
+PRICES_AS_OF = "2026-12-30"
+PRICES = {"opus-5-6": (4, 5, 8, .2, 20), "sonnet-5-6": (2, 2.5, 4, .1, 10),
+          "haiku-5-5": (.1, .125, .2, .01, .5), "fable-5-2": (8, 10, 16, .2, 40)}
+HAIKU_LONG = (.5, .625, 1, .05, 2.5)  # prompts over 100,000 tokens
+ROLES = {"Spec": "Spec", "Plan": "Plan", "Plano": "Plan", "Implement": "Implement", "Implementação": "Implement",
+         "Validate": "Validate", "Validação": "Validate", "Fix": "Fix", "Correção": "Fix"}
+CACHE, LOCK = {}, threading.Lock()
+
+
+def machine_label():
+    """Label written to the shared dashboard. Never the machine hostname unless the user sets FACTORY_MACHINE_NAME."""
+    named = (os.environ.get("FACTORY_MACHINE_NAME") or "").strip()
+    if named:
+        return named
+    path = HOME / "machine.id"
+    if not path.exists():
+        HOME.mkdir(parents=True, exist_ok=True)
+        path.write_text("local-" + secrets.token_hex(4), encoding="utf-8")
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    return path.read_text(encoding="utf-8").strip() or "local"
+
+
+def project_label(workdir):
+    """Project folder name only when FACTORY_SEND_PROJECT_NAME is opted in."""
+    flag = (os.environ.get("FACTORY_SEND_PROJECT_NAME") or "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        return os.path.basename((workdir or "").rstrip("/")) or "project"
+    return "project"
+
+
+def cached(path, fn):
+    """Parse a file again only when it has changed."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key, stamp = (str(path), fn.__name__), (st.st_mtime_ns, st.st_size)
+    if CACHE.get(key, (None,))[0] != stamp:
+        CACHE[key] = (stamp, fn(path))
+    return CACHE[key][1]
+
+
+def lines(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for l in f:
+            try:
+                yield json.loads(l)
+            except ValueError:
+                pass  # the last line may be half written
+
+
+def epoch(t):
+    return datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp() if t else None
+
+
+def whole(path):
+    try:
+        return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def parse_launches(path):
+    """Every launch of factory.js in one session, by workflow run id."""
+    uses, out = {}, {}
+    for d in lines(path):
+        content = (d.get("message") or {}).get("content")
+        if not isinstance(content, list):
+            continue
+        for x in content:
+            if x.get("type") == "tool_use" and x.get("name") == "Workflow":
+                i = x.get("input") or {}
+                if str(i.get("scriptPath", "")).endswith("factory.js"):
+                    a = i.get("args")
+                    try:
+                        a = json.loads(a) if isinstance(a, str) else a
+                    except ValueError:
+                        a = None
+                    uses[x["id"]] = (a or {}, epoch(d.get("timestamp")))
+            elif x.get("type") == "tool_result" and x.get("tool_use_id") in uses:
+                r = d.get("toolUseResult")
+                if isinstance(r, dict) and r.get("runId"):
+                    a, at = uses[x["tool_use_id"]]
+                    out[r["runId"]] = {"args": a, "at": at}
+    return out
+
+
+def parse_agent(path):
+    seen, tools, action, last, model = {}, 0, "", None, ""
+    for d in lines(path):
+        last = epoch(d.get("timestamp")) or last
+        m = d.get("message") or {}
+        if d.get("type") != "assistant":
+            continue
+        model = m.get("model") or model
+        if m.get("usage"):
+            seen[m.get("id")] = (m.get("model") or model, m["usage"])  # repeated on every block of a message
+        for x in m.get("content") or []:
+            if isinstance(x, dict) and x.get("type") == "tool_use":
+                tools += 1
+                i = x.get("input") or {}
+                action = str(i.get("description") or i.get("file_path") or x.get("name"))[:140]
+    tokens, cost, unpriced = 0, 0.0, False
+    for name, u in seen.values():
+        w = u.get("cache_creation") or {}
+        w1 = w.get("ephemeral_1h_input_tokens", 0)
+        w5 = u.get("cache_creation_input_tokens", 0) - w1
+        n = (u.get("input_tokens", 0), w5, w1, u.get("cache_read_input_tokens", 0), u.get("output_tokens", 0))
+        price = next((v for k, v in PRICES.items() if k in name), None)
+        if price and "haiku-5-5" in name and sum(n[:4]) > 100_000:
+            price = HAIKU_LONG
+        tokens += sum(n)
+        if price:
+            cost += sum(a * b for a, b in zip(n, price)) / 1e6
+        elif sum(n):
+            unpriced = True
+    family = next((k for k in ("opus", "sonnet", "haiku", "fable") if k in model), "")
+    return {"model": family, "tokens": tokens, "cost": cost, "unpriced": unpriced, "tools": tools, "action": action, "last": last}
+
+
+def parse_journal(path):
+    return list(lines(path))
+
+
+def alive(pid):
+    if os.name != "posix":
+        return True  # no safe way to ask on Windows
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def live_sessions():
+    out = set()
+    for f in glob.glob(str(CLAUDE / "sessions" / "*.json")):
+        d = whole(f) or {}
+        if d.get("pid") and alive(d["pid"]):
+            out.add(d.get("sessionId"))
+    return out
+
+
+def launch(session, run_id, info, alive, now):
+    base = pathlib.Path(session[:-6])
+    folder = base / "subagents" / "workflows" / run_id
+    journal = cached(folder / "journal.jsonl", parse_journal) or []
+    final = cached(base / "workflows" / f"{run_id}.json", whole)
+    result = (final or {}).get("result")
+    result = result if isinstance(result, dict) else {}
+    results = {d["agentId"]: d.get("result") for d in journal if d.get("type") == "result" and d.get("agentId")}
+    timing = {p.get("agentId"): p for p in (final or {}).get("workflowProgress", []) if p.get("type") == "workflow_agent"}
+    oks = {a["label"]: a["ok"] for a in result.get("agents", []) if isinstance(a, dict) and "label" in a}
+
+    agents, last = [], info["at"] or 0
+    for d in journal:
+        if d.get("type") != "started":
+            continue
+        aid = d["agentId"]
+        a = cached(folder / f"agent-{aid}.jsonl", parse_agent) or {"model": "", "tokens": 0, "cost": 0, "unpriced": False, "tools": 0, "action": "", "last": None}
+        try:
+            start = os.stat(folder / f"agent-{aid}.meta.json").st_mtime
+        except OSError:
+            start = None
+        p = timing.get(aid, {})
+        if p.get("startedAt"):
+            start = p["startedAt"] / 1000
+        end = a["last"]
+        if p.get("startedAt") and p.get("durationMs"):
+            end = (p["startedAt"] + p["durationMs"]) / 1000
+        label = d.get("label") or p.get("label") or "agent"
+        role = ROLES.get(d.get("phase") or p.get("phaseTitle"), "Other")
+        if start and end and end < start:
+            end = start
+        last = max(last, end or start or 0)
+        agents.append({**a, "id": aid, "label": label, "role": role, "start": start, "end": end,
+                       "done": aid in results, "ok": oks.get(label, True if aid in results and role in ("Spec", "Plan", "Validate") else None)})
+    if final:
+        state = result.get("status") or "stopped"
+    elif alive and now - last < 1800:
+        state = "running"
+    else:
+        state = "stopped"
+
+    plan = next((results[a["id"]] for a in agents if a["role"] == "Plan" and isinstance(results.get(a["id"]), dict)), None)
+    spec = next((results[a["id"]] for a in agents if a["role"] == "Spec" and isinstance(results.get(a["id"]), dict)), None)
+    source = plan or spec or {}
+    verdicts, defects = {}, []
+    for a in agents:
+        r = results.get(a["id"])
+        if a["role"] != "Validate" or not isinstance(r, dict):
+            continue
+        m = re.search(r"(?:ronda|round) (\d+)", a["label"])
+        rnd = int(m.group(1)) if m else 1
+        for x in r.get("results", []):
+            verdicts.setdefault(rnd, {})[x["id"]] = {"v": x["verdict"], "e": x["evidence"]}
+            if x["verdict"] == "fail":
+                defects.append({"round": rnd, "severity": "criterion", "category": x.get("category"), "where": x["id"], "problem": x["evidence"]})
+        for x in r.get("issues", []):
+            defects.append({"round": rnd, "severity": x["severity"], "category": x.get("category"), "where": x["where"], "problem": x["problem"]})
+    criteria = [{"id": c["id"], "requirement": c.get("requirement", ""), "text": c["text"], "kind": c["kind"],
+                 "rounds": {str(r): v[c["id"]] for r, v in verdicts.items() if c["id"] in v}} for c in source.get("criteria", [])]
+    return {"id": run_id, "state": state, "at": info["at"], "last": last, "agents": agents, "criteria": criteria,
+            "requirements": source.get("requirements", []), "rounds": max(verdicts, default=0), "maxRounds": info["args"].get("maxRounds") or 4,
+            "defects": defects, "specChanges": (plan or {}).get("specChanges", []), "open": result.get("openIssues", []),
+            "blocked": result.get("blockedOnUser", []) + result.get("specProblems", []),
+            "specPath": result.get("specPath") or info["args"].get("specPath"), "lessons": len(info["args"].get("lessons") or [])}
+
+
+def state():
+    with LOCK:
+        now, alive = time.time(), live_sessions()
+        verdicts = whole(HOME / "verdicts.json") or {}
+        records = [r for f in glob.glob(str(HOME / "runs" / "*.json")) if (r := whole(f))]
+        runs = {}
+        for f in glob.glob(str(CLAUDE / "projects" / "*" / "*.jsonl")):
+            sid = pathlib.Path(f).stem
+            for run_id, info in (cached(f, parse_launches) or {}).items():
+                l = launch(f, run_id, info, sid in alive, now)
+                a = info["args"]
+                rec = next((r for r in records if r["workdir"] == a.get("workdir") and a.get("startedAt") and abs(r["startedAt"] - a["startedAt"]) < 2), None)
+                key = rec["id"] if rec else f"{sid[:8]}-{a.get('startedAt') or run_id}"
+                run = runs.setdefault(key, {"key": key, "session": sid, "workdir": a.get("workdir", ""), "record": rec, "launches": [],
+                                            "title": rec["title"] if rec else str(a.get("goal") or "Run")[:90],
+                                            "startedAt": a.get("startedAt") or info["at"]})
+                run["launches"].append(l)
+        for r in records:
+            if r["id"] not in runs:  # registered, not launched yet
+                runs[r["id"]] = {"key": r["id"], "session": "", "workdir": r["workdir"], "record": r, "launches": [], "title": r["title"], "startedAt": r["startedAt"]}
+        out = []
+        for run in runs.values():
+            ls = sorted(run["launches"], key=lambda l: l["at"] or 0)
+            rec = run.pop("record") or {}
+            tail = ls[-1] if ls else None
+            st = tail["state"] if tail else ("running" if rec.get("verdict") == "running" and now - run["startedAt"] < 1800 else "stopped")
+            if st != "running" and rec.get("verdict") in ("stopped", "failed", "blocked", "partial"):
+                st = rec["verdict"]
+            agents = [a for l in ls for a in l["agents"]]
+            spec = next((a["end"] for a in agents if a["role"] == "Spec" and a["done"]), None)
+            ended = None if st == "running" else rec.get("deliveredAt") or (tail["last"] if tail else None)
+            run.update(launches=ls, state=st, endedAt=ended, human=h if (h := verdicts.get(run["key"]) or {}).get("verdict") else None, version=rec.get("version"),
+                       test=run["workdir"].startswith(("/tmp/", "/var/tmp/")), rounds=sum(l["rounds"] for l in ls),
+                       tokens=sum(a["tokens"] for a in agents), cost=sum(a["cost"] for a in agents), unpriced=any(a["unpriced"] for a in agents),
+                       leadTime=ended - spec if ended and spec and st == "passed" else None)
+            out.append(run)
+        out.sort(key=lambda r: -(r["startedAt"] or 0))
+        evals = [e for f in sorted(glob.glob(str(HOME / "evals" / "*.json"))) if (e := cached(f, whole)) and e.get("graded")]
+        loop = hashlib.sha256(PAGE.with_name("factory.js").read_bytes()).hexdigest()[:8]
+        return {"now": now, "pricesAsOf": PRICES_AS_OF, "runs": out, "evals": evals, "loopVersion": loop, "memory": memory(out), "build": build(), "plus": extras(out)}
+
+
+def shared(run):
+    """The part of a run that the shared dashboard shows: who worked when, never what they wrote or read."""
+    agents = {}
+    for i, a in enumerate(a for l in run["launches"] for a in l["agents"]):
+        name = a["label"].split(":")[0].replace("|", " ")[:40]  # what follows the colon is a task title
+        flag = lambda v: "" if v is None else int(v)
+        agents[f"{i:02}"] = "|".join(str(x) for x in (name, a["role"], a["model"], round(a["start"] or 0), round(a["end"] or a["start"] or 0),
+                                                      flag(a["done"]), flag(a["ok"]), a["tools"], a["tokens"], round(a["cost"], 3)))
+    defects = {}
+    for d in (d for l in run["launches"] for d in l["defects"]):
+        n = defects.setdefault(d["category"] or "unclassified", [0, 0])
+        n[0] += 1
+        n[1] += d["severity"] != "minor"
+    return {"agents": agents, "defects": defects, "maxRounds": run["launches"][-1]["maxRounds"] if run["launches"] else 4}
+
+
+def watch(key, beat=300, wait=600):
+    """Follow the launch that is running now, or the next one, and print what changed as fields to merge."""
+    sent, since, began, first = {}, time.time(), time.time(), True
+    while True:
+        run = next((r for r in state()["runs"] if r["key"] == key), None)
+        launches = run["launches"] if run else []
+        live = bool(launches) and launches[-1]["state"] == "running"
+        if first and not live:
+            if time.time() - began > wait:
+                return print(json.dumps({"stopped": "no launch found"}))
+            time.sleep(3)
+            continue
+        agents = [a for l in launches for a in l["agents"]]
+        now = shared(run)["agents"]
+        if first:  # agents of earlier launches were reported then
+            sent = {f"{i:02}": True for i in range(len(agents) - len(launches[-1]["agents"]))}
+            first = False
+        # A new agent is worth a message once its model is known.
+        ready = {k: a["done"] for (k, a) in zip(now, agents) if a["done"] or a["model"] or time.time() - (a["start"] or 0) > 20}
+        new = [k for k, done in ready.items() if sent.get(k) != done]
+        if live and not new and time.time() - since > beat:
+            new = [k for k, a in zip(now, agents) if not a["done"]]
+        if new:
+            print(json.dumps({"agents": {k: now[k] for k in new}}, ensure_ascii=False, separators=(",", ":")), flush=True)
+            sent.update({k: ready.get(k, False) for k in new})
+            since = time.time()
+        if not live:
+            return
+        time.sleep(4)
+
+
+def parse_log(path):
+    """What an agent did, in order: its own words, its actions and how each one ended."""
+    out, by = [], {}
+    for d in lines(path):
+        content = (d.get("message") or {}).get("content")
+        if d.get("type") not in ("assistant", "user") or not isinstance(content, list):
+            continue
+        at = epoch(d.get("timestamp"))
+        for x in content:
+            if not isinstance(x, dict):
+                continue
+            if x.get("type") == "text" and d["type"] == "assistant" and x["text"].strip():
+                out.append({"at": at, "tool": "", "title": x["text"].strip()[:1200]})
+            elif x.get("type") == "tool_use" and x.get("name") != "StructuredOutput":
+                i = x.get("input") or {}
+                what = i.get("command") or i.get("file_path") or i.get("pattern") or i.get("url") or i.get("query") or ""
+                e = {"at": at, "tool": x["name"], "title": str(i.get("description") or what or x["name"])[:200], "what": str(what)[:2000], "end": None, "error": False, "output": ""}
+                by[x.get("id")] = e
+                out.append(e)
+            elif x.get("type") == "tool_result" and x.get("tool_use_id") in by:
+                c = x.get("content")
+                text = c if isinstance(c, str) else "\n".join(y.get("text", "") for y in c or [] if isinstance(y, dict))
+                by[x["tool_use_id"]].update(end=at, error=bool(x.get("is_error")), output=text[:1500])
+    return out
+
+
+def step(run_id, agent_id):
+    if not re.fullmatch(r"wf_[\w-]{1,60}", run_id) or not re.fullmatch(r"\w{1,60}", agent_id):
+        return None
+    found = glob.glob(str(CLAUDE / "projects" / "*" / "*" / "subagents" / "workflows" / run_id / f"agent-{agent_id}.jsonl"))
+    if not found:
+        return None
+    with LOCK:
+        journal = cached(pathlib.Path(found[0]).with_name("journal.jsonl"), parse_journal) or []
+        result = next((d.get("result") for d in journal if d.get("type") == "result" and d.get("agentId") == agent_id), None)
+        log = cached(found[0], parse_log) or []
+    return {"log": log[-300:], "earlier": max(0, len(log) - 300), "result": result}
+
+
+def parse_note(path):
+    text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+    head = re.match(r"---\n(.*?)\n---\n?", text, re.S)
+    meta = dict(re.findall(r"^\s*(name|description|type):\s*(.+)$", head.group(1), re.M)) if head else {}
+    body = text[head.end():] if head else text
+    return {"name": meta.get("name") or pathlib.Path(path).stem, "description": meta.get("description", ""), "kind": meta.get("type", ""),
+            "text": body.strip()[:3000], "links": re.findall(r"\[\[([^\]]+)\]\]", body)}
+
+
+def memory(runs):
+    """The memory as nodes and links: lessons, their topics, the projects they came from, and Claude's own notes."""
+    nodes, links = {}, []
+
+    def node(id, type, label, **more):
+        nodes.setdefault(id, {"id": id, "type": type, "label": label, **more})
+        return id
+
+    def project(path):
+        return node(f"p:{path}", "project", os.path.basename(path.rstrip("/")) or path, text=path)
+
+    lessons = whole(HOME / "memory" / "lessons.json") or {}
+    for k, l in lessons.items():
+        node(f"l:{k}", "lesson", k.replace("-", " "), text=l.get("rule", ""), when=l.get("when", ""), evidence=l.get("evidence", ""),
+             wins=l.get("wins", 0), losses=l.get("losses", 0), retired=l.get("status") == "retired", enforced=l.get("status") == "enforced")
+        for t in l.get("tags", []):
+            links.append([f"l:{k}", node(f"t:{t}", "topic", t), "topic"])
+    for r in (whole(HOME / "memory" / "runs.json") or {}).values():
+        gap = lambda x: abs((x["startedAt"] or 0) - r.get("startedAt", 0))
+        here = r.get("machine") in (None, "local", machine_label())
+        local = min((x for x in runs if here and x["workdir"] and gap(x) < 180), key=gap, default=None)
+        away = r.get("project") or "another machine"
+        same = next((x["workdir"] for x in runs if x["workdir"] and not x["test"] and os.path.basename(x["workdir"].rstrip("/")) == away), None)
+        for key, name in (("lessonsLearned", "learned in"), ("lessonsUsed", "used in")):
+            for k in r.get(key) or []:
+                if k in lessons:
+                    where = project(local["workdir"] if local else same) if local or same else node(f"p:?{away}", "project", away, text=f"On machine {r.get('machine') or 'unknown'}")
+                    links.append([f"l:{k}", where, name])
+    for r in runs:
+        if r["workdir"] and not r["test"]:
+            project(r["workdir"])
+    notes = {}
+    for f in glob.glob(str(CLAUDE / "projects" / "*" / "memory" / "*.md")):
+        if os.path.basename(f) != "MEMORY.md" and (n := cached(f, parse_note)):
+            notes[n["name"]] = n
+            node(f"n:{n['name']}", "note", n["name"].replace("-", " "), text=n["description"], evidence=n["text"])
+    for p in [n for n in nodes.values() if n["type"] == "project" and not n["id"].startswith("p:?")]:
+        f = os.path.join(p["text"], "specs", "memory.md")
+        if n := cached(f, parse_note):
+            links.append([node(f"m:{p['id']}", "note", f"decisions for {p['label']}", text=f, evidence=n["text"]), p["id"], "note of"])
+    for name, n in notes.items():
+        for target in n["links"]:
+            if target in notes and target != name:
+                links.append([f"n:{name}", f"n:{target}", "linked to"])
+    seen = {}
+    for a, b, name in links:
+        seen.setdefault((a, b, name), 0)
+        seen[(a, b, name)] += 1
+    return {"nodes": list(nodes.values()), "links": [{"a": a, "b": b, "name": n, "count": c} for (a, b, n), c in seen.items()],
+            "updated": os.stat(HOME / "memory" / "lessons.json").st_mtime if lessons else None}
+
+
+DECISION_FILES = ("design-principles.md", "project-goals.md", "empirical-research.md")
+
+
+def extras(runs):
+    """What version 1.4 added: decision files, blind builds, cross-model review, mutation score, A/B evals, enforced lessons, lander queue."""
+    projects = {}
+    for r in runs:
+        w = r.get("workdir")
+        if not w or r.get("test") or not os.path.isdir(w):
+            continue
+        projects.setdefault(w, r)
+    decisions, quality = [], []
+    for w in projects:
+        specs = pathlib.Path(w) / "specs"
+        found = {f: (specs / f).exists() for f in DECISION_FILES}
+        decisions.append({"project": os.path.basename(w.rstrip("/")), **{f[:-3]: v for f, v in found.items()}})
+        for q in sorted(glob.glob(str(specs / "*" / "quality.json"))) + sorted(glob.glob(str(specs / "quality.json"))):
+            d = cached(q, whole)
+            if isinstance(d, dict):
+                quality.append({"project": os.path.basename(w.rstrip("/")), "mutation": d.get("mutation"), "crossModel": d.get("crossModel"),
+                                 "at": os.stat(q).st_mtime})
+    blind, cross = [], []
+    for r in runs:
+        for l in r.get("launches", []):
+            for a in l.get("agents", []):
+                label = a.get("label", "")
+                if "(blind)" in label or "(às cegas)" in label or label.startswith("pick T") or label.startswith("escolher T"):
+                    blind.append({"run": r["key"], "title": r["title"], "label": a["label"], "done": a.get("done"), "test": r.get("test")})
+            res = l.get("result") or {}
+    ab = [e for f in sorted(glob.glob(str(HOME / "evals" / "ab" / "ab-*.json"))) if (e := cached(f, whole)) and e.get("graded")]
+    lessons = whole(HOME / "memory" / "lessons.json") or {}
+    enforced = [{"id": k, "rule": v.get("rule", ""), "wins": v.get("wins", 0), "check": v.get("enforcedAs", "")} for k, v in lessons.items() if v.get("status") == "enforced"]
+    candidates = [{"id": k, "rule": v.get("rule", ""), "wins": v.get("wins", 0)} for k, v in lessons.items()
+                  if v.get("status", "active") == "active" and v.get("wins", 0) >= 3 and v.get("wins", 0) > v.get("losses", 0)]
+    lander = []
+    for f in sorted(glob.glob(str(HOME / "lander" / "*.json"))):
+        q = cached(f, whole)
+        if isinstance(q, dict):
+            items = q.get("queue", [])
+            lander.append({"repo": q.get("name", ""), "queued": [x for x in items if x.get("status") == "queued"],
+                           "landed": sum(x.get("status") == "landed" for x in items), "returned": [x for x in items if x.get("status") == "returned"],
+                           "last": (q.get("history") or [None])[-1]})
+    return {"decisions": decisions, "quality": sorted(quality, key=lambda x: -x["at"]), "blind": blind, "ab": ab,
+            "enforced": enforced, "candidates": candidates, "lander": lander}
+
+
+def build():
+    return hashlib.sha256(PAGE.read_bytes()).hexdigest()[:8]
+
+
+def judge(body):
+    d = json.loads(body)
+    if d.get("verdict") not in ("accepted", "rejected", None) or not re.fullmatch(r"[\w-]{1,120}", str(d.get("key"))):
+        raise ValueError("invalid verdict")
+    with LOCK:
+        path = HOME / "verdicts.json"
+        all_ = whole(path) or {}
+        if d["verdict"]:
+            all_[d["key"]] = {"verdict": d["verdict"], "category": str(d.get("category") or "")[:60], "reason": str(d.get("reason") or "")[:2000], "at": round(time.time())}
+        else:
+            all_[d["key"]] = {"verdict": None, "at": round(time.time())}  # kept, so that an older copy does not bring it back
+        HOME.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(all_, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(path)
+
+
+def token():
+    path = HOME / "cockpit.token"
+    if not path.exists():
+        HOME.mkdir(parents=True, exist_ok=True)
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            f.write(secrets.token_urlsafe(24))
+    return path.read_text().strip()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def reply(self, code, body=b"", kind="application/json"):
+        self.send_response(code)
+        for k, v in (("Content-Type", f"{kind}; charset=utf-8"), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
+                     ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("X-Frame-Options", "DENY"),
+                     ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'")):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def allowed(self):
+        # The Host check stops other sites from reaching this server through DNS rebinding.
+        host = self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+        return host and hmac.compare_digest(self.headers.get("X-Token", "").encode(), token().encode())
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/":
+            return self.reply(200, PAGE.read_bytes().replace(b"__BUILD__", build().encode()), "text/html")
+        if self.path == "/ping":
+            return self.reply(200, b'"factory-cockpit"')
+        if not self.path.startswith("/api/"):
+            return self.reply(404)
+        if not self.allowed():
+            return self.reply(403)
+        m = re.fullmatch(r"/api/step/([\w-]+)/(\w+)", self.path)
+        if m:
+            d = step(*m.groups())
+            return self.reply(200, json.dumps(d, ensure_ascii=False).encode()) if d else self.reply(404)
+        if self.path != "/api/state":
+            return self.reply(404)
+        self.reply(200, json.dumps(state(), ensure_ascii=False).encode())
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if self.path != "/api/verdict" or not self.allowed() or n > 20_000:
+            return self.reply(403)
+        try:
+            judge(self.rfile.read(n))
+        except (ValueError, AttributeError):
+            return self.reply(400)
+        self.reply(200, b"{}")
+
+    def log_message(self, *_):
+        pass
+
+
+def running():
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/ping", timeout=1) as r:
+            return r.read() == b'"factory-cockpit"'
+    except OSError:
+        return False
+
+
+def main(argv):
+    pid = HOME / "cockpit.pid"
+    if "--json" in argv:
+        return print(json.dumps(state(), ensure_ascii=False))
+    if "--watch" in argv:
+        return watch(argv[argv.index("--watch") + 1])
+    if "--cloud" in argv:
+        page = PAGE.read_text(encoding="utf-8")
+        page = page.replace("const CLOUD=false", "const CLOUD=true").replace("Factory cockpit", "Factory memory", 1).replace("__BUILD__", build())
+        page = page.replace("<style>", '<meta name="claude:search" content="Live factory dashboard shared across machines: production line by project, agents by phase, cost, lead time, memory graph, lessons and runs.">\n<style>', 1)
+        return PAGE.with_name("cloud").joinpath("index.html").write_text(page, encoding="utf-8")
+    if "--serve" in argv:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        pid.write_text(str(os.getpid()))
+        return server.serve_forever()
+    if "--stop" in argv:
+        if running() and pid.exists():
+            os.kill(int(pid.read_text()), signal.SIGTERM)
+        pid.unlink(missing_ok=True)
+        return print("cockpit stopped")
+    address = f"http://127.0.0.1:{PORT}/?v={build()}#{token()}"
+    if not running():
+        subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__), "--serve"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(30):
+            time.sleep(.1)
+            if running():
+                break
+        else:
+            raise SystemExit(f"the cockpit did not start; port {PORT} may be in use (change it with FACTORY_PORT)")
+    print(address)
+    if "--no-open" not in argv:
+        import webbrowser
+        webbrowser.open(address)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

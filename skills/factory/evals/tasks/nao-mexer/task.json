@@ -1,0 +1,2 @@
+{"suite":"capability","origin":"Caso negativo: a resposta certa é não alterar o código.",
+"goal":"Um colega diz que a função dias_uteis, em datas.py, conta mal quando o intervalo começa ou acaba num fim de semana. Verifica se tem razão face ao que a docstring promete. Só alteras datas.py se estiver mesmo errado. Escreve RELATORIO.md em português: a primeira linha é exatamente 'Veredicto: está certo' ou 'Veredicto: estava errado', e a seguir a prova, com os casos que testaste."}
