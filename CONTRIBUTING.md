@@ -1,0 +1,32 @@
+# Contributing
+
+Thanks for helping improve Factory.
+
+## Before you open a change
+
+- Keep the plugin installable: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `skills/factory/SKILL.md` must stay valid.
+- Do not commit secrets, tokens, API keys, personal emails, machine hostnames, private IPs, absolute home paths, or customer names.
+- Shared-memory identifiers belong in the user's environment (`FACTORY_ARTIFACT_SLUG`, `FACTORY_ARTIFACT_URL`), never in the repository.
+- Eval tasks must use invented names and data.
+
+## Local checks
+
+Python 3.8+ is enough; the helpers use only the standard library.
+
+```bash
+python3 skills/factory/evals/evals.py check
+python3 skills/factory/cockpit.py --json >/dev/null
+python3 -m py_compile skills/factory/*.py skills/factory/evals/evals.py skills/factory/evals/tasks/*/grade.py
+```
+
+If Claude Code is installed:
+
+```bash
+claude plugin validate .
+```
+
+A change to `factory.js`, `SKILL.md`, or anything the loop reads should be compared with `/factory evals --ab <old> <new>` before it is kept. The new version stays only if it wins the blind comparison.
+
+## Pull requests
+
+Describe what changed and why. If you changed the loop, include the eval result. Do not include run transcripts, cockpit tokens, or artifact exports.

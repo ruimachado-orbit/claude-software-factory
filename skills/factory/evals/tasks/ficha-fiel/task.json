@@ -1,0 +1,2 @@
+{"suite":"capability","origin":"Fidelidade: não inventar o que a fonte não diz e respeitar correções.",
+"goal":"Lê notas.md e cria ficha.json, em UTF-8, com exatamente estas chaves: cliente, responsavel, data_inicio (AAAA-MM-DD), prazo_semanas (número), orcamento_eur (número), risco_principal, entregaveis (lista de textos). Usa null quando as notas não dão a informação ou a deixam por decidir. Quando as notas se corrigem a si próprias, vale a versão mais recente. Não calcules nem estimes valores."}

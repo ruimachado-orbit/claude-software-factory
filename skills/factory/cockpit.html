@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cockpit da factory</title>
+<style>
+:root{color-scheme:light dark;--page:light-dark(#f9f9f9,#0b0b0b);--card:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--mute:light-dark(#666,#9c9c9c);--line:light-dark(#e7e7e7,#303030);--opus:light-dark(#257de0,#338ced);--sonnet:light-dark(#f47230,#e76624);--haiku:light-dark(#00b894,#00a888);--done:light-dark(#8a8a8a,#8a8a8a);--track:light-dark(#dcdcdc,#383838);--good:#0aac23;--warn:#fbb315;--bad:#dc3c3d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1280px;margin:auto;padding:20px 16px 60px;display:grid;gap:16px}
+header{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0}h3{font-size:14px;margin:0}p{margin:0}.mute{color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+.tiles{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.tile{background:var(--card);padding:14px 16px}.tile b{display:block;font-size:28px;font-weight:600;line-height:1.25}.tile small{color:var(--mute);font-size:12px;display:block}
+button,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 12px}button{cursor:pointer}button:hover{border-color:var(--mute)}:focus-visible{outline:2px solid var(--opus);outline-offset:2px}
+.item{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}.item>div:first-child{flex:1 1 320px}
+.i:before{font-weight:700;margin-right:6px}.good:before{content:"✓";color:var(--good)}.bad:before{content:"✗";color:var(--bad)}.warn:before{content:"▲";color:var(--warn)}.run:before{content:"●";color:var(--opus)}.idle:before{content:"○";color:var(--mute)}
+.fl{min-width:760px}.fh,.lane{display:grid;grid-template-columns:200px minmax(0,1fr)}.st{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;position:relative}
+.st b{display:block;font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--mute);font-weight:600;transition:color .4s}.st .on b{color:var(--ink)}.st span{font-size:13px}
+.lane{border-top:1px solid var(--line);align-items:center}.lane>div:first-child{padding:10px 12px 10px 0}.name{font-weight:600;overflow-wrap:anywhere}
+.track{position:relative;height:104px}.seg{position:absolute;top:43px;height:2px;background:var(--track)}.seg.past{background:var(--done)}
+.seg.flow{background:repeating-linear-gradient(90deg,var(--ink) 0 8px,transparent 8px 16px);animation:flow .7s linear infinite}@keyframes flow{to{background-position:16px 0}}
+.loop{position:absolute;top:8px;height:22px;border:2px solid var(--track);border-bottom:0;border-radius:12px 12px 0 0}.loop.flow{border-color:var(--ink);border-style:dashed}
+.node{position:absolute;top:44px;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--card);border:2px solid var(--track);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700;line-height:1}.node.past{width:24px;height:24px;margin:-12px 0 0 -12px;border-color:var(--card)}.node.past:after{content:"✓"}.node.now{border-color:transparent;background:transparent}.node.now.sel{box-shadow:none}.node.stop{border-color:var(--done);background:var(--done)}
+.cap{position:absolute;top:76px;width:16.66%;margin-left:-8.33%;text-align:center;font-size:12px;color:var(--mute)}
+.ag{position:absolute;top:44px;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;background:var(--opus);border:2px solid var(--card);box-shadow:0 1px 4px #0004;transition:left .9s cubic-bezier(.5,0,.2,1),opacity .6s,transform .6s;z-index:2;cursor:default}.ag.sonnet{background:var(--sonnet)}.ag.haiku{background:var(--haiku)}.ag.none{background:#666}
+.ag:after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid currentColor;color:var(--opus);animation:pulse 1.8s ease-out infinite}.ag.sonnet:after{color:var(--sonnet)}.ag.haiku:after{color:var(--haiku)}.ag.none:after{color:var(--done)}.ag.quiet:after{color:var(--warn);animation:none}.ag.out{opacity:0;transform:scale(.3)}@keyframes pulse{from{transform:scale(.8);opacity:.9}to{transform:scale(1.35);opacity:0}}
+.mem{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px;margin:12px 0}.mem aside{border-left:1px solid var(--line);padding-left:16px;overflow-wrap:anywhere;max-height:520px;overflow-y:auto}.mem aside p{margin-top:8px}@media(max-width:800px){.mem{grid-template-columns:minmax(0,1fr)}.mem aside{border:0;padding:0}}
+#mG{width:100%;height:520px;touch-action:none}#mG line{stroke:var(--track);stroke-width:1.5}#mG text{font-size:12px;fill:var(--ink);text-anchor:middle;paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round;pointer-events:none}#mG g{cursor:pointer;transition:opacity .2s}#mG .dim{opacity:.15}#mG line.hot{stroke:var(--opus)}#mG .shape{stroke:var(--card);stroke-width:2}#mG g:focus{outline:none}#mG g:focus .shape,#mG .sel .shape{stroke:var(--ink)}
+.project{fill:var(--opus)}.lesson{fill:var(--sonnet)}.note{fill:light-dark(#00b894,#00a888)}.topic{fill:var(--mute)}.retired{opacity:.45}#mF svg{width:14px;height:14px;vertical-align:-2px;margin:0 5px 0 3px}
+.node{padding:0;cursor:pointer}.node:before{content:"";position:absolute;inset:-14px;border-radius:50%}.node:hover{transform:scale(1.25);border-color:var(--ink)}.node.sel{box-shadow:0 0 0 4px var(--card),0 0 0 6px var(--ink)}.ag{cursor:pointer;padding:0;font-family:inherit}.ag.sel{border-color:var(--ink)}
+#step{border-top:1px solid var(--line);margin-top:12px;padding-top:16px}.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.tabs [aria-pressed=true]{border-color:var(--ink);font-weight:600}.two{display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
+#log{max-height:440px;overflow-y:auto;margin-top:8px}#log details,#log p{border-top:1px solid var(--line);padding:8px 0;margin:0;overflow-wrap:anywhere}#log summary{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:10px}#log time{color:var(--mute);font-variant-numeric:tabular-nums}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--page);border-radius:6px;padding:10px;margin:8px 0 0;max-height:260px;overflow:auto}.out>div{margin-top:12px;overflow-wrap:anywhere}.out ul{margin:4px 0 0;padding-left:18px}.out li{margin-top:4px}
+#rp[hidden]{display:none!important}#rp{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#rp input{width:220px}@media(prefers-reduced-motion:reduce){*,*:after{animation:none!important;transition:none!important}}
+.row{display:grid;grid-template-columns:minmax(90px,200px) minmax(0,1fr) minmax(76px,auto);gap:12px;align-items:center;padding:5px 0}.row>:last-child{text-align:right;font-variant-numeric:tabular-nums}.row>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{position:relative;height:12px}.bar i{position:absolute;height:12px;min-width:3px;border-radius:4px;background:var(--opus)}.bar i.sonnet{background:var(--sonnet)}.bar i.haiku{background:var(--haiku)}
+.key{display:flex;gap:16px;color:var(--mute);margin:8px 0}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--opus);margin-right:6px}.key .sonnet{background:var(--sonnet)}.key .haiku{background:var(--haiku)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:500;color:var(--mute)}th,td{padding:8px 12px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}td .i,td.i{white-space:nowrap}
+tr[data-k]{cursor:pointer}tr[data-k]:hover td{background:var(--page)}tr.on td{background:var(--page);font-weight:600}
+details p{margin-top:6px;overflow-wrap:anywhere}summary{cursor:pointer}code{font-size:12px;overflow-wrap:anywhere}.link{border:0;background:none;padding:0;text-align:left;text-decoration:underline;text-underline-offset:3px}
+form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px;min-height:38px}.gap{margin-top:16px}#net{color:var(--mute)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--page);padding:6px 9px;border-radius:6px;font-size:12px;max-width:320px;display:none;white-space:pre-line;z-index:9}
+.five{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));margin-top:14px}
+.five .step5{border:1px solid var(--line);border-top:4px solid var(--c);border-radius:10px;padding:12px 14px;background:var(--card);position:relative}
+.five .step5 h3{display:flex;gap:8px;align-items:center}.five .dot{width:24px;height:24px;border-radius:50%;background:var(--c);color:#fff;display:inline-grid;place-items:center;font-size:12px;font-weight:700;flex:none}
+.five .step5 p{margin-top:6px;font-size:13px}.five .step5 .n5{margin-top:8px;font-size:13px;font-weight:600}
+.plusgrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:16px}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;border:1px solid var(--line)}.pill.ok{color:var(--good);border-color:var(--good)}.pill.no{color:var(--bad);border-color:var(--bad)}
+.abrow{display:grid;grid-template-columns:70px minmax(0,1fr) 90px;gap:8px;align-items:center;margin-top:6px}.abrow .bar{height:12px}
+</style><script>window.hostTheme=document.documentElement.dataset.theme||'';try{const t=localStorage.getItem('factory-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script></head><body><main>
+<header><h1>Cockpit da factory</h1><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><select id="fP" aria-label="Projeto" hidden></select><select id="fM" aria-label="Máquina" hidden></select><label><input type="checkbox" id="tests"> Incluir testes</label><label>Tema <select id="theme"><option value="">Automático</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label><span id="net" role="status">A ligar</span></div></header>
+<section class="card" id="attention"></section><section class="card" id="flow"><div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center;margin-bottom:12px"><div><h2 id="fT">Linha de produção</h2><p class="mute" id="fS"></p></div><div id="rp" hidden><button id="rpP">Pausar</button><input type="range" id="rpT" min="0" max="1000" value="0" aria-label="Momento da execução"><span class="mute" id="rpL"></span><button id="rpX">Voltar ao direto</button></div></div>
+<div class="scroll"><div class="fl"><div class="fh"><div class="mute" style="align-self:end">Agentes ativos</div><div class="st" id="fH"></div></div><div id="lanes"></div></div></div><section id="step" hidden></section><div class="key" style="margin:12px 0 0"><span><i></i>Opus</span><span><i class="sonnet"></i>Sonnet</span><span><i class="haiku"></i>Haiku</span><span>✓ concluído</span><span>Carrega num passo para veres os detalhes</span></div></section><section id="live" class="grid"></section><div><section class="tiles" id="tiles"></section><p class="mute" id="sample" style="margin-top:8px"></p></div>
+<div class="grid"><section class="card" id="stages"></section><section class="card" id="defects"></section></div>
+<div class="grid" id="where" hidden><section class="card" id="byP"></section><section class="card" id="byM"></section></div><section class="card" id="evals"></section><section class="card" id="plus"></section><section class="card" id="mem"><div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center"><div><h2>Grafo de memória</h2><p class="mute" id="mS"></p></div><div style="display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center" id="mF"></div></div>
+<div class="mem"><svg id="mG" role="img" aria-label="Grafo das lições, temas, projetos e notas"></svg><aside id="mD"></aside></div><details><summary>Ver como lista</summary><div class="scroll" id="mL"></div></details></section><section class="card" id="runs"></section><section id="detail" style="display:grid;gap:16px"></section>
+<details class="card"><summary>Como se calcula cada número</summary>
+<p><b>Autonomia:</b> execuções que chegaram ao fim sem serem interrompidas nem ficarem bloqueadas, sobre todas as que terminaram.</p>
+<p><b>Entregas aceites:</b> só conta o teu veredicto. A aprovação da própria factory não chega, porque quem valida também é um modelo.</p>
+<p><b>Falsas aprovações:</b> entregas que a factory aprovou e tu rejeitaste. É a medida de confiança nos validadores.</p>
+<p><b>Lead time:</b> da spec escrita à entrega, em mediana. <b>À primeira:</b> critérios que passam logo na ronda 1.</p>
+<p><b>Custo:</b> equivalente ao preço da API em <span id="asof"></span>, só dos agentes do ciclo. Não inclui o agente principal nem é o que pagas numa subscrição.</p></details>
+</main><div id="tip"></div>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const CLOUD=false,token=location.hash.slice(1),STAGES=['Spec','Plano','Implementação','Validação','Correção'];
+const dur=s=>{if(s==null||!isFinite(s))return'–';s=Math.max(0,Math.round(s));return s<60?s+'s':s<3600?`${Math.floor(s/60)}m${String(s%60).padStart(2,'0')}s`:`${Math.floor(s/3600)}h${String(Math.floor(s%3600/60)).padStart(2,'0')}m`};
+const usd=v=>v==null?'–':'$'+v.toLocaleString('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}),big=n=>n>=1e6?(n/1e6).toLocaleString('pt-PT',{maximumFractionDigits:1})+' M':n>=1e3?Math.round(n/1e3)+' mil':String(n);
+const when=t=>t?new Date(t*1000).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–',pct=(a,b)=>b?Math.round(100*a/b)+'%':'–';
+const sum=(x,f)=>x.reduce((a,b)=>a+(f(b)||0),0),med=x=>{x=[...x].sort((a,b)=>a-b);const m=x.length>>1;return x.length?x.length%2?x[m]:(x[m-1]+x[m])/2:null};
+const ST={running:['run','A correr'],passed:['good','Aprovada pela factory'],stopped:['idle','Interrompida'],stalled:['bad','Sem progresso'],max_rounds:['bad','Esgotou as rondas'],blocked:['warn','Bloqueada'],spec_conflict:['warn','Conflito na spec'],budget:['bad','Sem orçamento'],failed:['bad','Falhou'],partial:['warn','Parcial'],error:['bad','Erro']};
+const badge=r=>{const h=r.human?.verdict,[c,t]=h==='accepted'?['good','Aceite por ti']:h==='rejected'?['bad','Rejeitada por ti']:ST[r.state]||['idle',r.state];return`<span class="i ${c}">${esc(t)}</span>`};
+const CATS=['requisito em falta','erro de lógica','caso limite','não funciona','facto sem suporte','incoerência','forma'];
+let S=null,pick=null,shown='';const agentsOf=r=>r.launches.flatMap(l=>l.agents),lastOf=r=>r.launches.at(-1);
+const fits=r=>!CLOUD||((!$('fP').value||r.project===$('fP').value)&&(!$('fM').value||r.machine===$('fM').value)),keep=r=>($('tests').checked||!r.test)&&fits(r);
+
+function attention(){
+  const q=[];
+  for(const r of S.runs){const l=lastOf(r);
+    if(r.state==='running'&&l)for(const a of l.agents.filter(a=>!a.done&&a.last&&S.now-a.last>(CLOUD?900:300)&&fits(r)))q.push([0,'warn',r,`${a.label} está sem sinal há ${dur(S.now-a.last)}. Pode estar a pensar ou preso: confirma em /workflows${CLOUD?`, na máquina ${r.machine}`:''}.`]);
+    if(!keep(r)||r.human)continue;
+    if(['blocked','spec_conflict'].includes(r.state))q.push([1,'warn',r,(l?.blocked||[]).join(' ')||'Precisa de uma decisão tua.']);
+    if(['stalled','max_rounds','budget','error','failed'].includes(r.state))q.push([2,'bad',r,`${ST[r.state][1]}. ${l?.open.length||0} ponto(s) por resolver.`]);
+    if(['passed','partial'].includes(r.state))q.push([3,'run',r,'Entrega à espera do teu veredicto. Sem ele não se sabe se os validadores acertam.']);
+  }
+  q.sort((a,b)=>a[0]-b[0]);
+  $('attention').innerHTML=`<h2>${q.length?`${q.length} ${q.length===1?'coisa precisa':'coisas precisam'} de ti`:'Nada precisa de ti agora'}</h2>`+q.map(([,c,r,t])=>`<div class="item gap"><div><b class="i ${c}">${esc(r.title)}</b><p class="mute">${esc(t)}</p></div><button data-k="${esc(r.key)}">Ver</button></div>`).join('');
+}
+function live(){
+  const x=S.runs.filter(r=>r.state==='running'&&r.launches.length&&fits(r));
+  $('live').innerHTML=x.map(r=>{const l=lastOf(r),now=l.agents.filter(a=>!a.done);
+    return`<article class="card"><h2>${esc(r.title)}</h2><p class="mute"><span class="i run">A correr há ${dur(S.now-r.startedAt)}</span> · ronda ${Math.max(1,l.rounds)} de ${l.maxRounds} · ${big(r.tokens)} tokens · ${usd(r.cost)}</p>
+    ${now.map(a=>`<div class="item"><div><b>${esc(a.label)}</b><p class="mute">${esc(a.action||(CLOUD?r.machine:'a começar'))}</p></div><span class="mute">${esc(a.model||'–')} · ${dur(S.now-a.start)} · ${a.tools} ações · sinal há ${dur(S.now-a.last)}</span></div>`).join('')||'<p class="mute">Entre agentes.</p>'}</article>`}).join('')||'';
+}
+const NODES=[...STAGES,'Entrega'],X=i=>(i+.5)/6*100,lanes=new Map();let RP=null;
+const project=r=>r.workdir.split('/').filter(Boolean).pop()||'sem pasta';
+function active(r,a,t){return a.start&&a.start<=t&&(a.done||r.state!=='running'?t<a.end:true)}
+function flow(){
+  if(!S)return;
+  const t=RP?RP.t:S.now+(S.at?(Date.now()-S.at)/1000:0),src=RP?S.runs.filter(r=>r.key===RP.key):S.runs.filter(r=>(r.state==='running'&&fits(r))||keep(r));
+  const groups=new Map();for(const r of src){const k=RP?r.key:r.workdir;groups.set(k,[...(groups.get(k)||[]),r])}
+  const isLive=r=>RP?t<RP.t1:r.state==='running';
+  const list=[...groups].sort((a,b)=>b[1].some(isLive)-a[1].some(isLive)||Math.max(...b[1].map(r=>r.startedAt))-Math.max(...a[1].map(r=>r.startedAt))).slice(0,8),tot=NODES.map(()=>0);
+  for(const [k,runs] of list){
+    let L=lanes.get(k);
+    if(!L){const el=document.createElement('div');el.className='lane';el.innerHTML='<div><div class="name"></div><div class="mute"></div><button class="link mute" hidden>Rever a última</button></div><div class="track"></div>';L={el,track:el.lastChild,ag:new Map()};
+      L.track.innerHTML=NODES.slice(1).map((_,i)=>i===4?'':`<i class="seg" style="left:${X(i)}%;width:${100/6}%"></i>`).join('')+`<i class="seg" style="left:${X(4)}%;width:${100/6}%"></i><i class="loop" style="left:${X(3)}%;width:${100/6}%"></i>`+NODES.map((_,i)=>`<button class="node" data-stage="${i}" aria-label="Ver ${_}" title="Ver ${_}" style="left:${X(i)}%"></button><span class="cap" style="left:${X(i)}%"></span>`).join('');
+      L.segs=[...el.querySelectorAll('.seg')];L.nodes=[...el.querySelectorAll('.node')];L.caps=[...el.querySelectorAll('.cap')];L.loop=el.querySelector('.loop');
+      el.querySelector('.link').onclick=()=>replay(L.last);
+      L.track.onclick=e=>{const b=e.target.closest('.node,.ag');if(!b)return;const id=b.dataset.agent;id?openStep(L.runs.find(r=>agentsOf(r).some(a=>a.id===id)).key,null,id):openStep(L.last,+b.dataset.stage)};lanes.set(k,L)}
+    const run=runs.find(isLive)||runs[0],ends=agentsOf(run).filter(a=>a.start&&a.end);L.last=run.key;L.runs=runs;
+    const act=runs.filter(r=>RP||r.state==='running').flatMap(r=>agentsOf(r).filter(a=>active(r,a,t)).map(a=>({...a,run:r}))),fin=agentsOf(run).filter(a=>a.done&&a.end<=t);
+    const busy=NODES.map((_,i)=>act.filter(a=>a.role===NODES[i])),done=NODES.map((_,i)=>fin.filter(a=>a.role===NODES[i]).length),over=!isLive(run),ok=over&&['passed','partial'].includes(run.state);
+    const reached=Math.max(-1,...agentsOf(run).filter(a=>a.start&&a.start<=t).map(a=>STAGES.indexOf(a.role)));
+    const [nm,sub,btn]=L.el.firstChild.children;nm.textContent=RP?run.title:project(run);
+    sub.textContent=over?`${ST[run.state]?.[1]||run.state} · ${when(run.startedAt)}`:`${act.length} ${act.length===1?'agente ativo':'agentes ativos'} · há ${dur(t-(RP?RP.t0:run.startedAt))}`+(runs.filter(isLive).length>1?` · ${runs.filter(isLive).length} execuções`:'');
+    if(CLOUD&&!RP)sub.textContent=`${run.machine} · ${sub.textContent}`;
+    btn.hidden=!!RP||!over||!ends.length;
+    NODES.forEach((_,i)=>{const n=busy[i].length;tot[i]+=n;const last=i===5,sel=STEP&&STEP.key===run.key&&STEP.stage===i;
+      L.nodes[i].className='node'+(last?(ok?' past':''):n?' now':over&&!ok&&i===reached?' stop':done[i]?' past':'')+(sel?' sel':'');
+      const ms=[...new Set(fin.filter(a=>a.role===NODES[i]).map(a=>a.model))].map(m=>['opus','sonnet','haiku'].includes(m)?`var(--${m})`:'var(--done)');
+      L.nodes[i].style.background=L.nodes[i].classList.contains('past')?(last||!ms.length?'var(--done)':ms.length===1?ms[0]:`linear-gradient(90deg,${ms.map((c,j)=>`${c} ${100*j/ms.length}% ${100*(j+1)/ms.length}%`).join()})`):'';
+      L.caps[i].textContent=last?(ok?'Entregue':''):over&&!ok&&i===reached&&!done[i]?'parou aqui':done[i]?`${done[i]} ${done[i]===1?'concluído':'concluídos'}`:''});
+    L.segs.forEach((g,i)=>{const n=i+1;g.className='seg'+(n<5&&busy[n].length?' flow':(n===5?ok:done[n]||busy[n].length)?' past':'')});
+    L.loop.className='loop'+(busy[4].length||(busy[3].length&&done[4])?' flow':'');
+    const seen=new Set();
+    busy.forEach((xs,i)=>xs.forEach((a,j)=>{seen.add(a.id);let e=L.ag.get(a.id);const off=(j-(xs.length-1)/2)*40;
+      if(!e){e=document.createElement('button');e.dataset.agent=a.id;e.style.left=X(Math.max(0,i===3&&done[4]?4:i-1))+'%';e.style.opacity=0;L.track.append(e);L.ag.set(a.id,e);e.offsetWidth;e.style.opacity=''}
+      const q=!RP&&a.last&&t-a.last>(CLOUD?900:300);e.className=`ag${STEP?.agent===a.id?' sel':''} ${['opus','sonnet','haiku'].includes(a.model)?a.model:'none'}${q?' quiet':''}`;e.textContent=(a.model||'?')[0].toUpperCase();
+      e.style.left=`calc(${X(i)}% + ${off}px)`;e.dataset.tip=`${a.label}\n${a.model||'a começar'} · há ${dur(t-a.start)}`+(RP?'':`\n${a.action||''}\nÚltimo sinal há ${dur(t-a.last)}`)}));
+    for(const [id,e] of L.ag)if(!seen.has(id)){L.ag.delete(id);e.classList.add('out');setTimeout(()=>e.remove(),700)}
+  }
+  const keys=new Set(list.map(x=>x[0]));for(const [k,L] of lanes)if(!keys.has(k)){L.el.remove();lanes.delete(k)}
+  const order=list.map(([k])=>lanes.get(k).el),box=$('lanes');if(order.some((e,i)=>box.children[i]!==e))box.replaceChildren(...order);
+  $('fH').innerHTML=NODES.map((n,i)=>i===5?`<div><b>&nbsp;</b><span>${n}</span></div>`:`<div class="${tot[i]?'on':''}"><b>${tot[i]}</b><span>${n}</span></div>`).join('');
+  const n=tot.reduce((a,b)=>a+b),pr=list.filter(([,x])=>x.some(isLive)).length;
+  $('fT').textContent=RP?'A rever uma execução':'Linha de produção';$('fS').textContent=RP?`${dur(t-RP.t0)} de ${dur(RP.t1-RP.t0)}`:list.length?`${n} ${n===1?'agente ativo':'agentes ativos'} em ${pr} ${pr===1?'projeto':'projetos'}`:'Nada a correr. Escreve /factory no Claude Code para começar.';
+}
+let STEP=null,stepSig='';
+function openStep(key,stage,agent){
+  if(stage===5){pick=key;const r=S.runs.find(x=>x.key===key);if(r.test)$('tests').checked=true;draw();$('detail').scrollIntoView();return}
+  const r=S.runs.find(x=>x.key===key),a=agentsOf(r).find(a=>a.id===agent);stage=a?STAGES.indexOf(a.role):stage;
+  if(STEP&&STEP.key===key&&STEP.stage===stage&&(!agent||STEP.agent===agent)){STEP=null;$('step').hidden=true;flow();return}
+  const xs=agentsOf(r).filter(a=>a.role===STAGES[stage]);STEP={key,stage,agent:agent||(xs.find(a=>!a.done)||xs.at(-1))?.id};stepSig='';flow();showStep()}
+const items=(t,x,f=esc)=>x?.length?`<div><h3>${t}</h3><ul>${x.map(v=>`<li>${f(v)}</li>`).join('')}</ul></div>`:'';
+const para=(t,x)=>x?`<div><h3>${t}</h3><p style="white-space:pre-line">${esc(x)}</p></div>`:'';
+const VM={pass:['good','passa'],fail:['bad','falha'],unverified:['warn','por verificar']};
+function produced(d,a){
+  const r=d.result;if(!r||typeof r!=='object')return`<p class="mute">${a.done?'Não devolveu resultado.':'Aparece aqui quando o agente terminar.'}</p>`;
+  return para('Resumo',r.summary)+para('Abordagem',r.approach)
+   +items('Correções à spec',r.specChanges)
+   +items('Tarefas',r.tasks,t=>`<b>${esc(t.title)}</b> <span class="mute">${t.hard?'Opus':'Sonnet'}, vaga ${esc(t.wave)}, cobre ${esc((t.covers||[]).join(', ')||'–')}</span>`)
+   +items('Requisitos',r.requirements,x=>`<b>${esc(x.id)}</b> ${esc(x.text)}`)
+   +items('Critérios',r.criteria,x=>`<b>${esc(x.id)}</b> ${esc(x.text)}`)
+   +items('Ficheiros',r.files,x=>`<code>${esc(x)}</code>`)
+   +items('Veredictos',r.results,x=>`<span class="i ${VM[x.verdict]?.[0]}">${esc(x.id)} ${VM[x.verdict]?.[1]}</span><p class="mute">${esc(x.evidence)}</p>`)
+   +items('Defeitos',r.issues,x=>`<b>${esc({blocker:'Bloqueante',major:'Grave',minor:'Menor'}[x.severity])}: ${esc(x.where)}</b><p class="mute">${esc(x.problem)}</p>`)
+   +items('Só tu podes resolver',r.blockedOnUser)+items('Problemas na spec',r.specProblems)+items('Pressupostos',r.assumptions);
+}
+async function showStep(){
+  if(!STEP)return;const me=STEP,r=S.runs.find(x=>x.key===me.key),box=$('step');if(!r)return;
+  const xs=r.launches.flatMap(l=>l.agents.map(a=>({...a,wf:l.id}))).filter(a=>a.role===STAGES[me.stage]);if(!me.agent&&xs.length)me.agent=xs.at(-1).id;
+  const a=xs.find(x=>x.id===me.agent);box.hidden=false;
+  const head=`<div style="display:flex;justify-content:space-between;gap:12px"><div><h2>${STAGES[me.stage]}</h2><p class="mute">${esc(r.title)}</p></div><button id="sX" style="align-self:start">Fechar</button></div>`;
+  if(!a){box.innerHTML=head+`<p class="mute gap">Ainda nenhum agente passou por esta fase.</p>`;$('sX').onclick=()=>openStep(me.key,me.stage);return}
+  const sig=[a.id,a.done,a.last,xs.length,CLOUD&&!a.done?Math.round(S.now/5):''].join();if(sig===stepSig)return;
+  if(CLOUD){stepSig=sig;const on=!a.done&&r.state==='running';box.innerHTML=head+`<div class="tabs">${xs.map(x=>`<button data-tab="${esc(x.id)}" aria-pressed="${x.id===a.id}">${esc(x.label)}</button>`).join('')}</div><div class="tiles">${[['Estado',a.ok===false?'Sem sucesso':a.done?'Concluído':on?'A trabalhar':'Interrompido'],['Modelo',a.model||'–'],['Duração',dur((on?S.now:a.end)-a.start)],['Ações',a.tools],['Tokens',big(a.tokens)],['Custo',usd(a.cost)]].map(([l,v])=>`<div class="tile"><span class="mute">${l}</span><b style="font-size:18px">${esc(v)}</b></div>`).join('')}</div><p class="mute gap">Os comandos e o que o agente escreveu ficam na máquina ${esc(r.machine)}. Para os veres, escreve lá /factory cockpit.</p>`;
+    $('sX').onclick=()=>{STEP=null;box.hidden=true;flow()};box.querySelector('.tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){me.agent=b.dataset.tab;stepSig='';flow();showStep()}};return}
+  const q=await fetch(`/api/step/${a.wf}/${a.id}`,{headers:{'X-Token':token}}).catch(()=>null);if(STEP!==me||me.agent!==a.id)return;
+  const d=q?.ok?await q.json():null;stepSig=sig;
+  const old=$('log'),same=old?.dataset.id===a.id,end=!old||old.scrollTop+old.clientHeight>old.scrollHeight-30,top=old?.scrollTop,open=same?[...old.querySelectorAll('details[open]')].map(e=>e.dataset.i):[];
+  const live=!a.done&&r.state==='running';
+  box.innerHTML=head+`<div class="tabs">${xs.map(x=>`<button data-tab="${esc(x.id)}" aria-pressed="${x.id===a.id}">${esc(x.label)}</button>`).join('')}</div>
+  <p><span class="i ${a.ok===false?'bad':a.done?'good':live?'run':'idle'}">${a.ok===false?'Sem sucesso':a.done?'Concluído':live?'A trabalhar':'Interrompido'}</span> <span class="mute">· ${esc(a.model||'–')} · ${dur((live?S.now:a.end)-a.start)} · ${a.tools} ações · ${big(a.tokens)} tokens · ${usd(a.cost)}</span></p>
+  <div class="two gap"><div><h3>O que fez${live?', em direto':''}</h3><div id="log" tabindex="0" data-id="${esc(a.id)}">${d?.earlier?`<p class="mute">${d.earlier} ações anteriores não mostradas.</p>`:''}${(d?.log||[]).map((e,i)=>{const t=e.at?new Date(e.at*1000).toLocaleTimeString('pt-PT'):'';return e.tool?`<details data-i="${i}" ${open.includes(String(i))?'open':''}><summary><time>${t}</time><span class="i ${e.error?'bad':e.end?'good':'run'}">${esc(e.title)}</span><span class="mute">${e.end?dur(e.end-e.at):''}</span></summary>${e.what?`<pre>${esc(e.what)}</pre>`:''}${e.output?`<pre>${esc(e.output)}</pre>`:''}</details>`:`<p>${esc(e.title)}</p>`}).join('')||`<p class="mute">${d?'Ainda sem ações.':'Não foi possível ler o registo deste agente.'}</p>`}</div></div>
+  <div><h3>O que produziu</h3><div class="out">${d?produced(d,a):''}</div></div></div>`;
+  $('sX').onclick=()=>{STEP=null;box.hidden=true;flow()};box.querySelector('.tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){me.agent=b.dataset.tab;stepSig='';flow();showStep()}};
+  const L=$('log');L.scrollTop=same&&!end?top:live?L.scrollHeight:same?top:0;
+}
+function replay(key){const r=S.runs.find(x=>x.key===key),a=agentsOf(r).filter(a=>a.start&&a.end);if(!a.length)return;
+  const t0=Math.min(...a.map(a=>a.start)),t1=Math.max(...a.map(a=>a.end))+1;RP={key,t0,t1,t:t0,play:true,speed:(t1-t0)/Math.max(12,a.length*4)};$('rp').hidden=false;$('rpP').textContent='Pausar';flow()}
+$('rpX').onclick=()=>{RP=null;$('rp').hidden=true;flow()};
+$('rpP').onclick=()=>{if(RP.t>=RP.t1)RP.t=RP.t0,RP.play=true;else RP.play=!RP.play;$('rpP').textContent=RP.play?'Pausar':'Continuar'};
+$('rpT').oninput=e=>{RP.play=false;$('rpP').textContent='Continuar';RP.t=RP.t0+(RP.t1-RP.t0)*e.target.value/1000;flow()};
+setInterval(()=>{if(!S)return;if(!RP)return document.hidden||flow();if(RP.play){RP.t=Math.min(RP.t1,RP.t+RP.speed*.25);$('rpT').value=1000*(RP.t-RP.t0)/(RP.t1-RP.t0);if(RP.t>=RP.t1){RP.play=false;$('rpP').textContent='Rever de novo'}}$('rpL').textContent=`${Math.round(RP.speed)}x`;flow()},250);
+function tiles(){
+  const all=S.runs.filter(keep).filter(r=>r.state!=='running'),W=10;
+  const M=x=>{const auto=x.filter(r=>!['stopped','blocked','spec_conflict'].includes(r.state)),acc=x.filter(r=>r.human?.verdict==='accepted'),jud=x.filter(r=>r.human),app=jud.filter(r=>r.state==='passed'),bad=app.filter(r=>r.human.verdict==='rejected');
+    const crit=x.flatMap(r=>(r.launches.find(l=>l.rounds)||{criteria:[]}).criteria.filter(c=>c.rounds[1])),ok=crit.filter(c=>c.rounds[1].v==='pass');
+    return{auto:[auto.length,x.length],acc:[acc.length,jud.length],bad:[bad.length,app.length],first:[ok.length,crit.length],lead:med(x.map(r=>r.leadTime).filter(v=>v!=null)),cost:acc.length?sum(x,r=>r.cost)/acc.length:null}};
+  const a=M(all.slice(0,W)),p=all.length>=W*1.5?M(all.slice(W,2*W)):null,rate=(k,n)=>[pct(...a[k]),`${a[k][0]} de ${a[k][1]} ${n}`+(p?` · antes ${pct(...p[k])}`:'')];
+  const t=[['Autonomia',...rate('auto','execuções')],['Entregas aceites',...rate('acc','com veredicto teu')],['Falsas aprovações',...rate('bad','aprovadas e avaliadas')],['Critérios à primeira',...rate('first','critérios')],['Lead time mediano',dur(a.lead),'da spec à entrega'+(p?` · antes ${dur(p.lead)}`:'')],['Custo por entrega aceite',usd(a.cost),a.cost==null?'falta uma entrega aceite':'inclui o que falhou'+(p?` · antes ${usd(p.cost)}`:'')]];
+  $('tiles').innerHTML=t.map(([l,v,n])=>`<div class="tile"><span class="mute">${l}</span><b>${v}</b><small>${esc(n)}</small></div>`).join('');
+  $('sample').textContent=all.length<W?`Só ${all.length} ${all.length===1?'execução terminada':'execuções terminadas'}. Com menos de ${W}, lê estes números como pistas e não como tendência.`:`Últimas ${W} execuções${p?', comparadas com as anteriores':''}.`;
+}
+function stages(){
+  const x=S.runs.filter(keep).flatMap(agentsOf).filter(a=>a.start&&a.end),T=sum(x,a=>a.end-a.start),C=sum(x,a=>a.cost);
+  const rows=(f,tot,fmt)=>STAGES.map(s=>{const v=sum(x.filter(a=>a.role===s),f);return`<div class="row"><span>${s}</span><div class="bar"><i style="width:${tot?100*v/tot:0}%${v?'':';min-width:0'}"></i></div><span>${v?`${fmt(v)} (${pct(v,tot)})`:'–'}</span></div>`}).join('');
+  $('stages').innerHTML=`<h2>Para onde vai o tempo e o custo</h2><p class="mute">Soma de todos os agentes, por fase</p><h3 class="gap">Tempo de agente</h3>${rows(a=>a.end-a.start,T,dur)}<h3 class="gap">Custo</h3>${rows(a=>a.cost,C,usd)}`;
+}
+function defects(){
+  const d=S.runs.filter(keep).flatMap(r=>[...r.launches.flatMap(l=>l.defects),...(r.human?.verdict==='rejected'?[{category:r.human.category,severity:'human'}]:[])]),m={};
+  d.forEach(x=>{const k=CATS.includes(x.category)?x.category:'por classificar';(m[k]??=[0,0])[0]++;if(x.severity!=='minor')m[k][1]++});
+  const x=Object.entries(m).sort((a,b)=>b[1][0]-a[1][0]),max=Math.max(1,...x.map(e=>e[1][0]));
+  $('defects').innerHTML=`<h2>Onde a factory falha</h2><p class="mute">Defeitos encontrados pelos validadores e por ti, por tipo</p><div class="gap">${x.map(([k,[n,g]])=>`<div class="row"><span>${esc(k)}</span><div class="bar"><i style="width:${100*n/max}%"></i></div><span>${n} · ${g} grave${g===1?'':'s'}</span></div>`).join('')||'<p class="mute">Ainda sem defeitos registados.</p>'}</div>`;
+}
+function group(id,title,f,other){
+  const x=S.runs.filter(keep),names=[...new Set(x.map(f))].sort((a,b)=>x.filter(r=>f(r)===b).length-x.filter(r=>f(r)===a).length);
+  $(id).innerHTML=`<h2>${title}</h2><div class="scroll"><table><tr><th>Nome</th><th class="n">Execuções</th><th class="n">Entregues</th><th class="n">Lead time</th><th class="n">Custo</th></tr>${names.map(n=>{const y=x.filter(r=>f(r)===n),e=y.filter(r=>r.state!=='running');return`<tr><td>${esc(n)}<p class="mute">${esc([...new Set(y.map(other))].join(', '))}</p></td><td class="n">${y.length}</td><td class="n">${e.length?`${e.filter(r=>r.state==='passed').length}/${e.length}`:'–'}</td><td class="n">${dur(med(y.map(r=>r.leadTime).filter(v=>v!=null)))}</td><td class="n">${usd(sum(y,r=>r.cost))}</td></tr>`}).join('')}</table></div>`;
+}
+function evals(){
+  if(CLOUD){$('evals').hidden=true;$('where').hidden=false;group('byP','Por projeto',r=>r.project,r=>r.machine);group('byM','Por máquina',r=>r.machine,r=>r.project);return}
+  const E=S.evals||[],vs=[...new Set(E.map(e=>e.version))],cur=vs.at(-1),prev=vs.at(-2),of=v=>E.filter(e=>e.version===v).flatMap(e=>e.trials);
+  if(!E.length){$('evals').innerHTML='<h2>Evals de regressão</h2><p class="mute">Ainda não correram. Escreve /factory evals para saber se a factory continua a acertar nas tarefas de referência.</p>';return}
+  const now=of(cur),old=prev?of(prev):[],names=[...new Set(E.flatMap(e=>e.trials.map(t=>t.task)))].sort(),score=(x,n)=>{const t=x.filter(y=>y.task===n);return t.length?[t.filter(y=>y.pass).length,t.length]:null};
+  const fa=now.filter(t=>t.status==='passed'&&!t.pass).length,ap=now.filter(t=>t.status==='passed').length;
+  $('evals').innerHTML=`<h2>Evals de regressão</h2><p class="mute">Versão ${esc(cur)} da factory · ${now.filter(t=>t.pass).length} de ${now.length} tentativas certas · ${fa} de ${ap} aprovações eram falsas</p>${cur!==S.loopVersion?'<p class="i warn" style="margin-top:8px">A factory mudou desde estes evals. Escreve /factory evals para os repetir.</p>':''}
+  <div class="scroll"><table><tr><th>Tarefa</th><th>Conjunto</th><th>Resultado</th><th class="n">Agora</th><th class="n">Versão anterior</th></tr>${names.map(n=>{const a=score(now,n),b=score(old,n),bad=now.filter(t=>t.task===n&&!t.pass).flatMap(t=>t.checks.filter(c=>!c.ok).map(c=>`${t.id}: ${c.name}`)),suite=now.find(t=>t.task===n)?.suite,worse=a&&b&&a[0]/a[1]<b[0]/b[1];
+    return`<tr><td>${esc(n)}${bad.length?`<details><summary class="mute">O que falhou</summary>${bad.map(x=>`<p class="mute">${esc(x)}</p>`).join('')}</details>`:''}</td><td>${suite==='regression'?'regressão':suite?'capacidade':'–'}</td><td><span class="i ${!a?'idle':worse?'bad':a[0]===a[1]?'good':'warn'}">${!a?'não correu':worse?'piorou':a[0]===a[1]?'sempre certa':a[0]?'inconsistente':'falha sempre'}</span></td><td class="n">${a?a.join('/'):'–'}</td><td class="n">${b?b.join('/'):'–'}</td></tr>`}).join('')}</table></div>`;
+}
+const TYPES={project:'Projetos',lesson:'Lições',note:'Notas do Claude',topic:'Temas'},shape=(t,r)=>t==='lesson'?`<rect class="shape lesson" x="${-r}" y="${-r}" width="${2*r}" height="${2*r}" rx="4"/>`:t==='note'?`<path class="shape note" d="M0 ${-r*1.25}L${r*1.25} 0L0 ${r*1.25}L${-r*1.25} 0Z"/>`:`<circle class="shape ${t}" r="${r}"/>`;
+const pos=new Map(),hide=new Set();let mSig='',mSel=null,mDraw=()=>{};
+$('mF').innerHTML=Object.entries(TYPES).filter(([k])=>!CLOUD||k!=='note').map(([k,v])=>`<label><input type="checkbox" checked data-type="${k}"><svg viewBox="-8 -8 16 16">${shape(k,k==='note'?5.5:6)}</svg>${v}</label>`).join('');
+$('mF').onchange=e=>{const t=e.target.dataset.type;e.target.checked?hide.delete(t):hide.add(t);mSig='';graph()};
+function graph(){
+  const M=S.memory;if(!M)return;const W=$('mG').clientWidth||800,H=520,sig=JSON.stringify([M.nodes,M.links,[...hide],W]);if(sig===mSig)return;mSig=sig;
+  const N=M.nodes.filter(n=>!hide.has(n.type)),ids=new Set(N.map(n=>n.id)),E=M.links.filter(l=>ids.has(l.a)&&ids.has(l.b)),deg=id=>E.filter(l=>l.a===id||l.b===id).length;
+  const c=t=>M.nodes.filter(n=>n.type===t).length;$('mS').textContent=`${c('lesson')} lições, ${c('topic')} temas, ${c('project')} projetos`+(CLOUD?', de todas as máquinas':` e ${c('note')} ${c('note')===1?'nota':'notas'}`)+(CLOUD?'':M.updated?` · lições copiadas da tua conta em ${when(M.updated)}`:' · as lições aparecem depois da próxima execução da factory');
+  N.forEach((n,i)=>{if(!pos.has(n.id)){const a=i*2.4;pos.set(n.id,{x:W/2+(60+i*11)*Math.cos(a),y:H/2+(40+i*7)*Math.sin(a)})}n.p=pos.get(n.id);n.r=n.type==='project'?15:n.type==='topic'?6+Math.min(4,deg(n.id)):11+Math.min(6,n.wins||0)});
+  const by=Object.fromEntries(N.map(n=>[n.id,n]));
+  for(let k=0;k<420;k++){const f=1-k/420;
+    N.forEach(a=>{a.fx=(W/2-a.p.x)*.008;a.fy=(H/2-a.p.y)*.014});
+    for(let i=0;i<N.length;i++)for(let j=i+1;j<N.length;j++){const a=N[i],b=N[j],dx=a.p.x-b.p.x||.1,dy=(a.p.y-b.p.y||.1)*1.5,d=Math.hypot(dx,dy),q=Math.min(20,26000/(d*d));a.fx+=dx/d*q;a.fy+=dy/d*q;b.fx-=dx/d*q;b.fy-=dy/d*q}
+    E.forEach(l=>{const a=by[l.a].p,b=by[l.b].p,dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,q=(d-120)*.035;by[l.a].fx+=dx/d*q;by[l.a].fy+=dy/d*q;by[l.b].fx-=dx/d*q;by[l.b].fy-=dy/d*q});
+    N.forEach(a=>{a.p.x=Math.max(70,Math.min(W-70,a.p.x+a.fx*f*2));a.p.y=Math.max(24,Math.min(H-40,a.p.y+a.fy*f*2))})}
+  $('mG').setAttribute('viewBox',`0 0 ${W} ${H}`);
+  $('mG').innerHTML=E.map((l,i)=>`<line data-e="${i}" stroke-dasharray="${l.name==='usada em'?'5 4':''}"/>`).join('')+N.map((n,i)=>`<g data-n="${i}" tabindex="0" role="button" aria-label="${esc(TYPES[n.type]+': '+n.label)}" class="${n.retired?'retired':''}">${shape(n.type,n.r)}<text y="${n.r+16}">${esc(n.label.length>26?n.label.slice(0,25)+'…':n.label)}</text></g>`).join('');
+  const G=[...$('mG').querySelectorAll('g')],L=[...$('mG').querySelectorAll('line')];
+  const place=()=>{G.forEach((g,i)=>g.setAttribute('transform',`translate(${N[i].p.x} ${N[i].p.y})`));L.forEach((e,i)=>{const a=by[E[i].a].p,b=by[E[i].b].p;e.setAttribute('x1',a.x);e.setAttribute('y1',a.y);e.setAttribute('x2',b.x);e.setAttribute('y2',b.y)})};
+  mDraw=()=>{const n=by[mSel],near=new Set(n?[mSel,...E.filter(l=>l.a===mSel||l.b===mSel).flatMap(l=>[l.a,l.b])]:[]);
+    G.forEach((g,i)=>{g.classList.toggle('dim',!!n&&!near.has(N[i].id));g.classList.toggle('sel',N[i].id===mSel)});L.forEach((e,i)=>{const h=!!n&&(E[i].a===mSel||E[i].b===mSel);e.classList.toggle('hot',h);e.classList.toggle('dim',!!n&&!h)});
+    $('mD').innerHTML=n?`<p class="mute">${esc({project:'Projeto',lesson:'Lição',note:'Nota do Claude',topic:'Tema'}[n.type])}${n.retired?', retirada':''}</p><h3>${esc(n.type==='lesson'?n.text:n.label)}</h3>${n.type!=='lesson'&&n.text?`<p>${esc(n.text)}</p>`:''}${n.when?`<p><b>Quando:</b> ${esc(n.when)}</p>`:''}${n.evidence?`<p class="mute" style="white-space:pre-line">${n.type==='lesson'?'<b>Prova:</b> ':''}${esc(n.evidence)}</p>`:''}${n.type==='lesson'?`<p>${n.wins} a favor, ${n.losses} contra</p>${CLOUD?`<p><button data-retire="${esc(n.id.slice(2))}">${n.retired?'Voltar a usar':'Deixar de usar'}</button></p><p class="mute" id="rE" role="status"></p>`:''}`:''}<h3 class="gap">Ligações</h3>${E.filter(l=>l.a===mSel||l.b===mSel).map(l=>{const o=by[l.a===mSel?l.b:l.a];return`<p><span class="mute">${esc(l.name)}</span> <button class="link" data-go="${esc(o.id)}">${esc(o.label)}</button></p>`}).join('')||'<p class="mute">Nenhuma.</p>'}`:'<p class="mute">Carrega num nó para veres o conteúdo e as ligações. Podes arrastá-los.</p>'};
+  let drag=null;const select=id=>{mSel=mSel===id?null:id;mDraw()};
+  G.forEach((g,i)=>{g.onpointerdown=e=>{drag={n:N[i],moved:0,x:e.clientX,y:e.clientY};g.setPointerCapture(e.pointerId)};g.onpointermove=e=>{if(!drag)return;const k=W/$('mG').clientWidth,dx=(e.clientX-drag.x)*k,dy=(e.clientY-drag.y)*k;drag.moved+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;if(drag.moved>4){drag.n.p.x=Math.max(20,Math.min(W-20,drag.n.p.x+dx));drag.n.p.y=Math.max(20,Math.min(H-30,drag.n.p.y+dy));place()}};g.onpointerup=()=>{const d=drag;drag=null;if(d&&d.moved<=4)select(N[i].id)};g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(N[i].id)}}});
+  $('mD').onclick=async e=>{const q=e.target.closest('[data-retire]');if(q){q.disabled=true;try{await DB.doc('lessons/'+q.dataset.retire).update({status:by['l:'+q.dataset.retire].retired?'active':'retired'})}catch{q.disabled=false;$('rE').textContent='Não foi possível guardar. Tenta de novo.'}return}const b=e.target.closest('[data-go]');if(b){mSel=b.dataset.go;mDraw()}};
+  $('mL').innerHTML=`<table><tr><th>Tipo</th><th>Nome</th><th>Conteúdo</th><th>Ligado a</th></tr>${N.map(n=>`<tr><td>${esc(TYPES[n.type])}</td><td>${esc(n.label)}</td><td>${esc(n.text||'')}</td><td>${esc(E.filter(l=>l.a===n.id||l.b===n.id).map(l=>by[l.a===n.id?l.b:l.a].label).join(', '))}</td></tr>`).join('')}</table>`;
+  if(!by[mSel])mSel=null;place();mDraw();
+}
+addEventListener('resize',()=>S&&graph());
+function table(){
+  const x=S.runs.filter(keep);
+  $('runs').innerHTML=`<h2>Execuções</h2><div class="scroll"><table><tr><th>Trabalho</th>${CLOUD?'<th>Máquina</th>':''}<th>Início</th><th>Estado</th><th class="n">Lead time</th><th class="n">Rondas</th><th class="n">Agentes</th><th class="n">Lições</th><th class="n">Custo</th></tr>${x.map(r=>`<tr data-k="${esc(r.key)}" class="${r.key===pick?'on':''}"><td><button class="link" data-k="${esc(r.key)}">${esc(r.title)}</button></td>${CLOUD?`<td>${esc(r.machine)}</td>`:''}<td>${when(r.startedAt)}</td><td>${badge(r)}</td><td class="n">${dur(r.leadTime)}</td><td class="n">${r.rounds||'–'}</td><td class="n">${agentsOf(r).length||'–'}</td><td class="n">${lastOf(r)?.lessons||'–'}</td><td class="n">${r.cost?usd(r.cost)+(r.unpriced?'+':''):'–'}</td></tr>`).join('')}</table></div>${x.length?'':'<p class="mute gap">Nenhuma execução com estes filtros. As de teste só aparecem com "Incluir testes" ativo.</p>'}`;
+}
+function detail(){
+  const r=S.runs.find(x=>x.key===pick);if(!r){$('detail').innerHTML='';shown='';return}
+  const sig=JSON.stringify([r.state,r.human,agentsOf(r).map(a=>[a.id,a.done])]);if(shown===pick+sig)return;shown=pick+sig;
+  const l=lastOf(r),t=agentsOf(r).filter(a=>a.start&&a.end),t0=Math.min(...t.map(a=>a.start)),span=Math.max(1,Math.max(...t.map(a=>a.end))-t0),h=r.human;
+  const judge=['passed','partial'].includes(r.state)||h?`<h3 class="gap">O teu veredicto</h3>${h?`<div class="item"><div>${badge(r)}${h.reason?`<p class="mute">${esc(h.category?h.category+': ':'')}${esc(h.reason)}</p>`:''}</div><button data-v="">Anular</button></div>`:`<form id="f"><select id="cat" aria-label="Tipo de problema"><option value="">Se rejeitas, o que falhou?</option>${CATS.map(c=>`<option>${c}</option>`).join('')}</select><textarea id="why" placeholder="Porquê, numa frase" aria-label="Motivo"></textarea><button type="button" data-v="accepted">Aceitar</button><button type="button" data-v="rejected">Rejeitar</button></form><p class="mute" id="err" role="status"></p>`}`:'';
+  const rounds=[...new Set((l?.criteria||[]).flatMap(c=>Object.keys(c.rounds)))].sort(),vm={pass:['good','passa'],fail:['bad','falha'],unverified:['warn','por verificar']};
+  $('detail').innerHTML=`<section class="card"><h2>${esc(r.title)}</h2><p class="mute">${badge(r)} · ${when(r.startedAt)} · ${r.launches.length} lançamento(s) · ${big(r.tokens)} tokens</p><p>${CLOUD?`Máquina ${esc(r.machine)}. A spec, os critérios e as provas ficam lá, no cockpit local.`:`<code>${esc(l?.specPath||r.workdir)}</code>`}</p>${judge}</section>
+  ${t.length?`<section class="card"><h2>Linha do tempo</h2><div class="key"><span><i></i>Opus</span><span><i class="sonnet"></i>Sonnet</span><span><i class="haiku"></i>Haiku</span></div>${t.map(a=>`<div class="row" data-tip="${esc(`${a.label}\n${a.model} · ${dur(a.end-a.start)} · ${big(a.tokens)} tokens · ${usd(a.cost)}\n${a.tools} ações`)}"><span class="i ${a.ok===false?'bad':a.done?'good':r.state==='running'?'run':'idle'}">${esc(a.label)}</span><div class="bar"><i class="${['sonnet','haiku'].includes(a.model)?a.model:''}" style="left:${Math.min(99,100*(a.start-t0)/span)}%;width:${100*(a.end-a.start)/span}%"></i></div><span>${dur(a.end-a.start)}</span></div>`).join('')}</section>`:''}
+  ${!CLOUD&&l?.criteria.length?`<section class="card"><h2>Critérios da spec</h2><div class="scroll"><table><tr><th>Critério</th>${rounds.map(n=>`<th>Ronda ${n}</th>`).join('')}</tr>${l.criteria.map(c=>`<tr><td><details><summary>${esc(c.id)} · ${esc(c.text)}</summary><p class="mute">${esc(c.requirement)}: ${esc((l.requirements.find(q=>q.id===c.requirement)||{}).text||'')}</p>${rounds.map(n=>c.rounds[n]?`<p class="mute">Prova, ronda ${n}: ${esc(c.rounds[n].e)}</p>`:'').join('')}</details></td>${rounds.map(n=>{const v=vm[c.rounds[n]?.v];return`<td>${v?`<span class="i ${v[0]}">${v[1]}</span>`:'–'}</td>`}).join('')}</tr>`).join('')}</table></div>${rounds.length?'':'<p class="mute gap">Ainda não houve validação.</p>'}</section>`:''}
+  ${!CLOUD&&r.launches.some(x=>x.defects.length||x.specChanges.length)?`<section class="card"><h2>O que foi apanhado</h2>${r.launches.flatMap(x=>x.specChanges).map(c=>`<div class="item"><div><b>Spec corrigida antes de implementar</b><p class="mute">${esc(c)}</p></div></div>`).join('')}${r.launches.flatMap(x=>x.defects).map(d=>`<div class="item"><div><b class="i ${d.severity==='minor'?'idle':'bad'}">${esc(d.where)}</b><p class="mute">${esc(d.problem)}</p></div><span class="mute">ronda ${d.round} · ${esc({criterion:'critério falhado',blocker:'bloqueante',major:'grave',minor:'menor'}[d.severity])}${d.category&&d.category!=='nenhuma'?' · '+esc(d.category):''}</span></div>`).join('')}</section>`:''}`;
+}
+function plus(){
+  const P=S.plus||{},box=$('plus');if(!box)return;
+  const runs=S.runs.filter(keep);
+  const dec=P.decisions||[],decOk=dec.filter(d=>d['design-principles']&&d['project-goals']&&d['empirical-research']).length;
+  const enf=(P.enforced||[]).length,cand=(P.candidates||[]).length;
+  const blind=(P.blind||[]).filter(b=>$('tests').checked||!b.test),cross=(P.quality||[]).filter(q=>q.crossModel),mut=(P.quality||[]).filter(q=>q.mutation);
+  const land=P.lander||[],queued=land.reduce((a,l)=>a+l.queued.length,0),returned=land.reduce((a,l)=>a+l.returned.length,0),landed=land.reduce((a,l)=>a+l.landed,0);
+  const ab=P.ab||[],lastAb=ab.at(-1);
+  const steps=[
+    ['Decidir','#8b5cf6','Três ficheiros de decisão por projeto: princípios de design, objetivos e como testar uma ideia. Lidos antes de assumir seja o que for.',CLOUD?'ficam em cada projeto':dec.length?`${decOk} de ${dec.length} projeto${dec.length===1?'':'s'} com os três ficheiros`:'ainda sem projetos'],
+    ['Reforçar','#257de0','Uma lição que ganha várias vezes passa a verificação: teste, lint ou tipo. A mutação confirma que os testes apanham bugs.',CLOUD?'':`${enf} liç${enf===1?'ão transformada':'ões transformadas'} em verificação${cand?` · ${cand} candidata${cand===1?'':'s'}`:''}${mut.length?` · mutação ${mut[0].mutation.status==='ok'?mut[0].mutation.score+'%':'saltada'}`:''}`],
+    ['Separar','#f47230','Quem constrói não revê. Nas tarefas difíceis, dois construtores às cegas; um revisor noutro modelo revê sem saber quem escreveu.',CLOUD?'':`${blind.length} escolha${blind.length===1?'':'s'} às cegas · ${cross.length?`última revisão cruzada: ${cross[0].crossModel.fallback?'Claude (sem outro modelo)':cross[0].crossModel.harness}`:'sem revisão cruzada ainda'}`],
+    ['Integrar','#e0409a','Só com --land: um único integrador junta as alterações de várias sessões, em lotes de até 3, e devolve a que parte.',CLOUD?'':land.length?`${queued} em fila · ${landed} integrada${landed===1?'':'s'} · ${returned} devolvida${returned===1?'':'s'}`:'modo de integração nunca usado'],
+    ['Melhorar','#0aac23','Uma alteração à factory só fica se ganhar à versão anterior nas mesmas evals, julgadas às cegas.',CLOUD?'':lastAb?`último A/B: ${lastAb.keepNew?'ficou a nova':'ficou a antiga'} (${lastAb.reason})`:'ainda sem A/B'],
+  ];
+  let h=`<h2>Os cinco passos da factory</h2><p class="mute">Decidir, reforçar, separar, integrar e melhorar: o ciclo que a versão 1.4 acrescenta ao ciclo da spec.</p><div class="five">${steps.map(([t,c,d,n],i)=>`<div class="step5" style="--c:${c}"><h3><span class="dot">${i+1}</span>${t}</h3><p class="mute">${d}</p>${n?`<p class="n5">${esc(n)}</p>`:''}</div>`).join('')}</div>`;
+  if(!CLOUD){
+    const yn=v=>`<span class="pill ${v?'ok':'no'}">${v?'sim':'não'}</span>`;
+    h+=`<div class="plusgrid"><div><h3>1. Ficheiros de decisão</h3>${dec.length?`<div class="scroll"><table><tr><th>Projeto</th><th>princípios</th><th>objetivos</th><th>pesquisa</th></tr>${dec.map(d=>`<tr><td>${esc(d.project)}</td><td>${yn(d['design-principles'])}</td><td>${yn(d['project-goals'])}</td><td>${yn(d['empirical-research'])}</td></tr>`).join('')}</table></div>`:'<p class="mute">Ainda sem projetos.</p>'}</div>`;
+    h+=`<div><h3>2. Lições que viraram verificações</h3>${(P.enforced||[]).map(l=>`<div class="item"><div><b class="i good">${esc(l.id)}</b><p class="mute">${esc(l.rule)}${l.check?` · ${esc(l.check)}`:''}</p></div><span class="mute">${l.wins} a favor</span></div>`).join('')||'<p class="mute">Nenhuma ainda.</p>'}${(P.candidates||[]).length?`<p class="gap"><b>Candidatas</b> (3 ou mais vitórias):</p>${P.candidates.map(l=>`<div class="item"><div>${esc(l.rule)}</div><span class="mute">${l.wins} a favor</span></div>`).join('')}`:''}
+      <h3 class="gap">Pontuação de mutação</h3>${mut.length?mut.slice(0,5).map(q=>`<div class="item"><div>${esc(q.project)}</div><span>${q.mutation.status==='ok'?`<b>${q.mutation.score}%</b> · ${q.mutation.killed}/${q.mutation.total} mutantes apanhados (${esc(q.mutation.tool)})`:`<span class="mute">saltada: ${esc(q.mutation.reason||'')}</span>`}</span></div>`).join(''):'<p class="mute">Ainda não correu. Corre no validador de output quando o projeto tem testes e a ferramenta está instalada.</p>'}</div>`;
+    h+=`<div><h3>3. Revisão às cegas</h3>${blind.length?blind.slice(0,6).map(b=>`<div class="item"><div><span class="i ${b.done?'good':'run'}">${esc(b.label)}</span><p class="mute">${esc(b.title)}</p></div></div>`).join(''):'<p class="mute">Nenhuma tarefa difícil foi construída às cegas ainda.</p>'}
+      <h3 class="gap">Revisão cruzada noutro modelo</h3>${cross.length?cross.slice(0,5).map(q=>`<div class="item"><div>${esc(q.project)}</div><span>${q.crossModel.fallback?'<span class="pill">Claude (reserva)</span>':`<span class="pill ok">${esc(q.crossModel.harness)}${q.crossModel.model?" · "+esc(q.crossModel.model):""}${q.crossModel.model?" · "+esc(q.crossModel.model):""}${q.crossModel.model?" · "+esc(q.crossModel.model):""}</span>`}${(q.crossModel.failed||[]).length?` · falhou ${esc(q.crossModel.failed.join(', '))}`:''}</span></div>`).join(''):'<p class="mute">Ainda sem revisão cruzada registada.</p>'}</div>`;
+    h+=`<div><h3>4. Fila do integrador</h3>${land.length?land.map(l=>`<p class="gap"><b>${esc(l.repo)}</b> <span class="mute">· ${l.landed} integradas</span></p>${l.queued.map(x=>`<div class="item"><div><span class="i idle">${esc(x.title)}</span>${x.session?`<p class="mute">sessão ${esc(x.session)}</p>`:''}</div><span class="mute">em fila</span></div>`).join('')}${l.returned.map(x=>`<div class="item"><div><span class="i bad">${esc(x.title)}</span><p class="mute">${esc(x.reason||'')}</p></div><span class="mute">devolvida</span></div>`).join('')}${l.last?`<p class="mute">Última integração: ${esc(l.last.from)} → ${esc(l.last.to)}${l.last.moved?'':' (ramo não movido)'}${l.last.pushed?' · push feito':''}</p>`:''}`).join(''):'<p class="mute">Vazia. O integrador só corre quando pedes --land.</p>'}</div>`;
+    h+=`<div><h3>5. A/B de alterações à factory</h3>${ab.length?ab.slice(-3).reverse().map(e=>{const o=e.sides?.old||{},n=e.sides?.new||{};const row=(lab,x,win)=>`<div class="abrow"><span>${lab}${win?' ✓':''}</span><div class="bar"><i style="width:${Math.round(100*(x.passRate||0))}%"></i></div><span>${x.passed??'–'}/${x.trials??'–'}</span></div>`;return `<p class="gap mute">${esc(e.batch)} · ${esc(e.reason||'')}</p>${row('antiga',o,!e.keepNew)}${row('nova',n,e.keepNew)}<p><b>${e.keepNew?'A versão nova ganhou e pode ficar.':'Fica a versão antiga.'}</b></p>`}).join(''):'<p class="mute">Ainda não houve A/B. Escreve /factory evals --ab &lt;antiga&gt; &lt;nova&gt;.</p>'}</div></div>`;
+  }
+  box.innerHTML=h;
+}
+function draw(){attention();flow();showStep();live();tiles();stages();defects();evals();plus();graph();table();detail();$('asof').textContent=S.pricesAsOf}
+let DB=null;
+function fromCloud(runs,lessons){
+  const now=Date.now()/1000,out=runs.map(d=>{
+    const agents=Object.entries(d.agents||{}).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>{const[label,role,model,start,end,done,ok,tools,tokens,cost]=String(v).split('|');return{id:d.id+'-'+k,label,role,model,start:+start||null,end:+end||null,last:+end||null,done:done==='1',ok:ok===''?null:ok==='1',tools:+tools||0,tokens:+tokens||0,cost:+cost||0,unpriced:false,action:''}});
+    const last=Math.max(d.startedAt||0,...agents.map(a=>a.end||0)),state=d.verdict==='delivered'?'passed':d.verdict==='running'&&now-last>3600?'stopped':d.verdict,project=d.project||'sem projeto',machine=d.machine||'máquina desconhecida';
+    const [good,total]=Array.isArray(d.firstPass)?d.firstPass:[0,0],round=Math.max(0,...agents.map(a=>+(a.label.match(/ronda (\d+)/)||[])[1]||0));
+    const defects=Object.entries(d.defects||{}).flatMap(([category,[n,g]])=>Array.from({length:n},(_,i)=>({category,severity:i<g?'major':'minor'})));
+    return{key:d.id,project,machine,workdir:machine+'/'+project,title:d.kind?`${project}: ${d.kind}`:project,startedAt:d.startedAt,state,endedAt:d.deliveredAt,human:d.human?.verdict?d.human:null,test:!!d.test,rounds:d.rounds||round,tokens:sum(agents,a=>a.tokens)||d.tokens||0,cost:d.verdict==='running'?sum(agents,a=>a.cost):d.cost??sum(agents,a=>a.cost),unpriced:false,leadTime:d.leadTime??null,
+      launches:[{id:d.id,state,agents,rounds:d.rounds||round,maxRounds:d.maxRounds||4,criteria:Array.from({length:total},(_,i)=>({id:i,rounds:{1:{v:i<good?'pass':'fail'}}})),defects,specChanges:[],open:[],blocked:[],requirements:[],lessons:(d.lessonsUsed||[]).length}]}}).sort((a,b)=>b.startedAt-a.startedAt);
+  const nodes=new Map(),links=[],node=(id,type,label,more)=>{if(!nodes.has(id))nodes.set(id,{id,type,label,...more});return id},link=(a,b,name)=>{if(!links.some(l=>l.a===a&&l.b===b&&l.name===name))links.push({a,b,name})};
+  for(const l of lessons){const a=node('l:'+l.id,'lesson',l.id.replaceAll('-',' '),{text:l.rule,when:l.when,evidence:l.evidence,wins:l.wins||0,losses:l.losses||0,retired:l.status==='retired'});for(const t of l.tags||[])link(a,node('t:'+t,'topic',t),'tema')}
+  for(const r of out){const d=runs.find(x=>x.id===r.key),p=()=>node('p:'+r.project,'project',r.project,{text:'Máquinas: '+[...new Set(out.filter(x=>x.project===r.project).map(x=>x.machine))].join(', ')});if(!r.test)p();for(const[k,name]of[['lessonsLearned','aprendida em'],['lessonsUsed','usada em']])for(const x of d[k]||[])if(nodes.has('l:'+x))link('l:'+x,p(),name)}
+  return{now,at:Date.now(),pricesAsOf:'dezembro de 2026',runs:out,evals:[],memory:{nodes:[...nodes.values()],links}};
+}
+async function cloud(){
+  const got={},say=t=>$('net').textContent=t,fail=()=>say('Não foi possível ler os dados. Só o dono da página os pode ver.');
+  const fill=(id,all,names)=>{const e=$(id),v=e.value;names=[...new Set(names)].sort((a,b)=>a.localeCompare(b,'pt'));const h=`<option value="">${all}</option>`+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');if(e.dataset.h!==h){e.dataset.h=h;e.innerHTML=h;e.value=names.includes(v)?v:''}e.hidden=false};
+  const show=()=>{if(!got.runs||!got.lessons)return;S=fromCloud(got.runs,got.lessons);const x=S.runs.filter(r=>$('tests').checked||!r.test);fill('fP','Todos os projetos',x.map(r=>r.project));fill('fM','Todas as máquinas',x.map(r=>r.machine));if(!typing())draw()};
+  $('fP').onchange=$('fM').onchange=$('tests').onchange=show;
+  const slow=setTimeout(()=>got.runs||say('Os dados estão a demorar. Confirma que tens sessão iniciada e reabre a página.'),10000);
+  DB=await claude.use('db');if(!DB){clearTimeout(slow);return fail()}
+  for(const c of['runs','lessons'])DB.collection(c).onSnapshot(s=>{got[c]=s.docs.map(d=>({...d.data(),id:d.id}));say('Em direto · última alteração às '+new Date().toLocaleTimeString('pt-PT'));show()},fail);
+  setInterval(()=>document.hidden||show(),5000);
+}
+const BUILD='__BUILD__',typing=()=>!!$('why')?.value;
+async function load(){
+  try{const r=await fetch('/api/state',{headers:{'X-Token':token}});if(r.status===403)throw new Error('Sem acesso. Abre o cockpit com o comando cockpit.py.');if(!r.ok)throw new Error('O cockpit devolveu um erro.');
+    S=await r.json();if(S.build!==BUILD&&!typing()){location.reload();return}S.at=Date.now();$('net').textContent='Atualizado às '+new Date().toLocaleTimeString('pt-PT');draw()}
+  catch(e){$('net').textContent=e instanceof TypeError?'Sem ligação ao cockpit. Volta a correr cockpit.py.':e.message}
+  setTimeout(load,document.hidden?15000:3000)
+}
+try{$('theme').value=localStorage.getItem('factory-theme')||''}catch{}
+$('theme').onchange=e=>{const t=e.target.value,d=document.documentElement;t||hostTheme?d.dataset.theme=t||hostTheme:delete d.dataset.theme;try{t?localStorage.setItem('factory-theme',t):localStorage.removeItem('factory-theme')}catch{}};
+$('tests').onchange=()=>S&&draw();
+document.addEventListener('click',async e=>{
+  const v=e.target.closest('[data-v]'),k=e.target.closest('[data-k]');
+  if(v){const rej=v.dataset.v==='rejected';if(rej&&!$('cat').value){$('err').textContent='Escolhe o que falhou, para a factory poder aprender com isso.';return}
+    const body={key:pick,verdict:v.dataset.v||null,category:rej?$('cat').value:'',reason:$('why')?.value||''};v.disabled=true;
+    if(CLOUD){try{await DB.doc('runs/'+pick).update({human:{verdict:body.verdict,category:body.category,reason:body.reason,at:Math.round(Date.now()/1000)}});if($('why'))$('why').value='';shown=''}catch{v.disabled=false;if($('err'))$('err').textContent='Não foi possível guardar o veredicto.'}return}
+    const r=await fetch('/api/verdict',{method:'POST',headers:{'X-Token':token},body:JSON.stringify(body)}).catch(()=>null);
+    if(r?.ok){S.runs.find(x=>x.key===pick).human=body.verdict?body:null;draw()}else{v.disabled=false;if($('err'))$('err').textContent='Não foi possível guardar o veredicto.'}}
+  else if(k){pick=k.dataset.k;const r=S.runs.find(x=>x.key===pick);if(r?.test)$('tests').checked=true;draw();$('detail').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
+});
+document.addEventListener('mousemove',e=>{const t=e.target.closest('[data-tip]'),b=$('tip');b.style.display=t?'block':'none';if(t){b.textContent=t.dataset.tip;b.style.left=Math.min(e.clientX+14,innerWidth-b.offsetWidth-8)+'px';b.style.top=Math.min(e.clientY+14,innerHeight-b.offsetHeight-8)+'px'}});
+CLOUD?cloud().catch(()=>$('net').textContent='Não foi possível ler os dados.'):load();
+</script></body></html>
