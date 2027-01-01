@@ -11,7 +11,7 @@
 It listens on this machine only and needs the token in the address. It never controls an agent:
 the only thing it writes is your verdict on a delivery (~/.claude/factory/verdicts.json).
 """
-import glob, hashlib, hmac, platform, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
+import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
 from datetime import datetime
 
 CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
@@ -25,9 +25,33 @@ PRICES_AS_OF = "2026-12-30"
 PRICES = {"opus-5-6": (4, 5, 8, .2, 20), "sonnet-5-6": (2, 2.5, 4, .1, 10),
           "haiku-5-5": (.1, .125, .2, .01, .5), "fable-5-2": (8, 10, 16, .2, 40)}
 HAIKU_LONG = (.5, .625, 1, .05, 2.5)  # prompts over 100,000 tokens
-ROLES = {"Spec": "Spec", "Plan": "Plano", "Plano": "Plano", "Implement": "Implementação", "Implementação": "Implementação",
-         "Validate": "Validação", "Validação": "Validação", "Fix": "Correção", "Correção": "Correção"}
+ROLES = {"Spec": "Spec", "Plan": "Plan", "Plano": "Plan", "Implement": "Implement", "Implementação": "Implement",
+         "Validate": "Validate", "Validação": "Validate", "Fix": "Fix", "Correção": "Fix"}
 CACHE, LOCK = {}, threading.Lock()
+
+
+def machine_label():
+    """Label written to the shared dashboard. Never the machine hostname unless the user sets FACTORY_MACHINE_NAME."""
+    named = (os.environ.get("FACTORY_MACHINE_NAME") or "").strip()
+    if named:
+        return named
+    path = HOME / "machine.id"
+    if not path.exists():
+        HOME.mkdir(parents=True, exist_ok=True)
+        path.write_text("local-" + secrets.token_hex(4), encoding="utf-8")
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    return path.read_text(encoding="utf-8").strip() or "local"
+
+
+def project_label(workdir):
+    """Project folder name only when FACTORY_SEND_PROJECT_NAME is opted in."""
+    flag = (os.environ.get("FACTORY_SEND_PROJECT_NAME") or "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        return os.path.basename((workdir or "").rstrip("/")) or "project"
+    return "project"
 
 
 def cached(path, fn):
@@ -172,13 +196,13 @@ def launch(session, run_id, info, alive, now):
         end = a["last"]
         if p.get("startedAt") and p.get("durationMs"):
             end = (p["startedAt"] + p["durationMs"]) / 1000
-        label = d.get("label") or p.get("label") or "agente"
-        role = ROLES.get(d.get("phase") or p.get("phaseTitle"), "Outro")
+        label = d.get("label") or p.get("label") or "agent"
+        role = ROLES.get(d.get("phase") or p.get("phaseTitle"), "Other")
         if start and end and end < start:
             end = start
         last = max(last, end or start or 0)
         agents.append({**a, "id": aid, "label": label, "role": role, "start": start, "end": end,
-                       "done": aid in results, "ok": oks.get(label, True if aid in results and role in ("Spec", "Plano", "Validação") else None)})
+                       "done": aid in results, "ok": oks.get(label, True if aid in results and role in ("Spec", "Plan", "Validate") else None)})
     if final:
         state = result.get("status") or "stopped"
     elif alive and now - last < 1800:
@@ -186,13 +210,13 @@ def launch(session, run_id, info, alive, now):
     else:
         state = "stopped"
 
-    plan = next((results[a["id"]] for a in agents if a["role"] == "Plano" and isinstance(results.get(a["id"]), dict)), None)
+    plan = next((results[a["id"]] for a in agents if a["role"] == "Plan" and isinstance(results.get(a["id"]), dict)), None)
     spec = next((results[a["id"]] for a in agents if a["role"] == "Spec" and isinstance(results.get(a["id"]), dict)), None)
     source = plan or spec or {}
     verdicts, defects = {}, []
     for a in agents:
         r = results.get(a["id"])
-        if a["role"] != "Validação" or not isinstance(r, dict):
+        if a["role"] != "Validate" or not isinstance(r, dict):
             continue
         m = re.search(r"(?:ronda|round) (\d+)", a["label"])
         rnd = int(m.group(1)) if m else 1
@@ -225,7 +249,7 @@ def state():
                 rec = next((r for r in records if r["workdir"] == a.get("workdir") and a.get("startedAt") and abs(r["startedAt"] - a["startedAt"]) < 2), None)
                 key = rec["id"] if rec else f"{sid[:8]}-{a.get('startedAt') or run_id}"
                 run = runs.setdefault(key, {"key": key, "session": sid, "workdir": a.get("workdir", ""), "record": rec, "launches": [],
-                                            "title": rec["title"] if rec else str(a.get("goal") or "Execução")[:90],
+                                            "title": rec["title"] if rec else str(a.get("goal") or "Run")[:90],
                                             "startedAt": a.get("startedAt") or info["at"]})
                 run["launches"].append(l)
         for r in records:
@@ -263,7 +287,7 @@ def shared(run):
                                                       flag(a["done"]), flag(a["ok"]), a["tools"], a["tokens"], round(a["cost"], 3)))
     defects = {}
     for d in (d for l in run["launches"] for d in l["defects"]):
-        n = defects.setdefault(d["category"] or "por classificar", [0, 0])
+        n = defects.setdefault(d["category"] or "unclassified", [0, 0])
         n[0] += 1
         n[1] += d["severity"] != "minor"
     return {"agents": agents, "defects": defects, "maxRounds": run["launches"][-1]["maxRounds"] if run["launches"] else 4}
@@ -364,17 +388,17 @@ def memory(runs):
         node(f"l:{k}", "lesson", k.replace("-", " "), text=l.get("rule", ""), when=l.get("when", ""), evidence=l.get("evidence", ""),
              wins=l.get("wins", 0), losses=l.get("losses", 0), retired=l.get("status") == "retired", enforced=l.get("status") == "enforced")
         for t in l.get("tags", []):
-            links.append([f"l:{k}", node(f"t:{t}", "topic", t), "tema"])
+            links.append([f"l:{k}", node(f"t:{t}", "topic", t), "topic"])
     for r in (whole(HOME / "memory" / "runs.json") or {}).values():
         gap = lambda x: abs((x["startedAt"] or 0) - r.get("startedAt", 0))
-        here = r.get("machine") in (None, os.environ.get("FACTORY_MACHINE_NAME") or platform.node())
+        here = r.get("machine") in (None, "local", machine_label())
         local = min((x for x in runs if here and x["workdir"] and gap(x) < 180), key=gap, default=None)
-        away = r.get("project") or "outra máquina"
+        away = r.get("project") or "another machine"
         same = next((x["workdir"] for x in runs if x["workdir"] and not x["test"] and os.path.basename(x["workdir"].rstrip("/")) == away), None)
-        for key, name in (("lessonsLearned", "aprendida em"), ("lessonsUsed", "usada em")):
+        for key, name in (("lessonsLearned", "learned in"), ("lessonsUsed", "used in")):
             for k in r.get(key) or []:
                 if k in lessons:
-                    where = project(local["workdir"] if local else same) if local or same else node(f"p:?{away}", "project", away, text=f"Na máquina {r.get('machine') or 'desconhecida'}")
+                    where = project(local["workdir"] if local else same) if local or same else node(f"p:?{away}", "project", away, text=f"On machine {r.get('machine') or 'unknown'}")
                     links.append([f"l:{k}", where, name])
     for r in runs:
         if r["workdir"] and not r["test"]:
@@ -387,11 +411,11 @@ def memory(runs):
     for p in [n for n in nodes.values() if n["type"] == "project" and not n["id"].startswith("p:?")]:
         f = os.path.join(p["text"], "specs", "memory.md")
         if n := cached(f, parse_note):
-            links.append([node(f"m:{p['id']}", "note", f"decisões de {p['label']}", text=f, evidence=n["text"]), p["id"], "nota de"])
+            links.append([node(f"m:{p['id']}", "note", f"decisions for {p['label']}", text=f, evidence=n["text"]), p["id"], "note of"])
     for name, n in notes.items():
         for target in n["links"]:
             if target in notes and target != name:
-                links.append([f"n:{name}", f"n:{target}", "ligada a"])
+                links.append([f"n:{name}", f"n:{target}", "linked to"])
     seen = {}
     for a, b, name in links:
         seen.setdefault((a, b, name), 0)
@@ -425,7 +449,8 @@ def extras(runs):
     for r in runs:
         for l in r.get("launches", []):
             for a in l.get("agents", []):
-                if "(às cegas)" in a.get("label", "") or a.get("label", "").startswith("escolher T"):
+                label = a.get("label", "")
+                if "(blind)" in label or "(às cegas)" in label or label.startswith("pick T") or label.startswith("escolher T"):
                     blind.append({"run": r["key"], "title": r["title"], "label": a["label"], "done": a.get("done"), "test": r.get("test")})
             res = l.get("result") or {}
     ab = [e for f in sorted(glob.glob(str(HOME / "evals" / "ab" / "ab-*.json"))) if (e := cached(f, whole)) and e.get("graded")]
@@ -537,8 +562,8 @@ def main(argv):
         return watch(argv[argv.index("--watch") + 1])
     if "--cloud" in argv:
         page = PAGE.read_text(encoding="utf-8")
-        page = page.replace("const CLOUD=false", "const CLOUD=true").replace("Cockpit da factory", "Memória da factory", 1).replace("__BUILD__", build())
-        page = page.replace("<style>", '<meta name="claude:search" content="Dashboard da factory de agentes, em direto e comum a todas as máquinas: linha de produção por projeto, agentes por fase, custo, lead time, grafo de memória, lições e execuções. Cartões com azul, laranja e verde, tema claro ou escuro.">\n<style>', 1)
+        page = page.replace("const CLOUD=false", "const CLOUD=true").replace("Factory cockpit", "Factory memory", 1).replace("__BUILD__", build())
+        page = page.replace("<style>", '<meta name="claude:search" content="Live factory dashboard shared across machines: production line by project, agents by phase, cost, lead time, memory graph, lessons and runs.">\n<style>', 1)
         return PAGE.with_name("cloud").joinpath("index.html").write_text(page, encoding="utf-8")
     if "--serve" in argv:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
@@ -548,7 +573,7 @@ def main(argv):
         if running() and pid.exists():
             os.kill(int(pid.read_text()), signal.SIGTERM)
         pid.unlink(missing_ok=True)
-        return print("cockpit parado")
+        return print("cockpit stopped")
     address = f"http://127.0.0.1:{PORT}/?v={build()}#{token()}"
     if not running():
         subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__), "--serve"], start_new_session=True,
@@ -558,7 +583,7 @@ def main(argv):
             if running():
                 break
         else:
-            raise SystemExit(f"o cockpit não arrancou; a porta {PORT} pode estar ocupada (muda-a com FACTORY_PORT)")
+            raise SystemExit(f"the cockpit did not start; port {PORT} may be in use (change it with FACTORY_PORT)")
     print(address)
     if "--no-open" not in argv:
         import webbrowser

@@ -30,7 +30,7 @@ def git(repo, *args, check=True, cwd=None):
 def top(repo):
     r = git(repo, "rev-parse", "--show-toplevel", check=False)
     if r.returncode:
-        raise SystemExit(f"{repo} não é um repositório git")
+        raise SystemExit(f"{repo} is not a git repository")
     return pathlib.Path(r.stdout.strip()).resolve()
 
 
@@ -75,7 +75,7 @@ def drop(a):
     before = len(q["queue"])
     q["queue"] = [x for x in q["queue"] if x["id"] != a.id]
     save(repo, q)
-    print("retirada" if len(q["queue"]) < before else "não estava na fila")
+    print("removed" if len(q["queue"]) < before else "was not in the queue")
 
 
 class Worktree:
@@ -103,7 +103,7 @@ def apply(wt, items):
             r = git(wt.repo, "cherry-pick", c, cwd=wt.dir, check=False)
             if r.returncode:
                 git(wt.repo, "cherry-pick", "--abort", cwd=wt.dir, check=False)
-                it["reason"] = f"conflito ao aplicar {c[:8]}"
+                it["reason"] = f"conflict applying {c[:8]}"
                 return it
     return None
 
@@ -113,7 +113,7 @@ def checks(wt, cmd, timeout):
         r = subprocess.run(cmd, shell=True, cwd=wt.dir, capture_output=True, text=True, timeout=timeout)
         return r.returncode == 0, ((r.stdout or "") + (r.stderr or ""))[-1500:]
     except subprocess.TimeoutExpired:
-        return False, f"as verificações demoraram mais de {timeout} s"
+        return False, f"the checks took more than {timeout} s"
 
 
 def attempt(wt, base, items, cmd, timeout, log):
@@ -133,7 +133,7 @@ def attempt(wt, base, items, cmd, timeout, log):
 def isolate(wt, base, items, cmd, timeout, log):
     """Split a failing batch in half until each broken change is alone. Returns (new base, landed, bad)."""
     if len(items) == 1:
-        items[0]["reason"] = items[0].get("reason") or "as verificações falharam com esta alteração"
+        items[0]["reason"] = items[0].get("reason") or "the checks failed with this change"
         return base, [], items
     mid = len(items) // 2
     landed, bad = [], []
@@ -153,15 +153,15 @@ def isolate(wt, base, items, cmd, timeout, log):
 def land(a):
     repo = top(a.repo)
     if not a.check:
-        raise SystemExit("indica as verificações com --check")
+        raise SystemExit("provide the checks with --check")
     batch = max(1, min(3, a.batch))
     target = a.target or git(repo, "symbolic-ref", "--short", "HEAD").stdout.strip()
     if not target:
-        raise SystemExit("não sei qual é o ramo de destino; usa --target")
+        raise SystemExit("could not tell the target branch; use --target")
     q = load(repo)
     pending = [x for x in q["queue"] if x["status"] == "queued"]
     if not pending:
-        print(json.dumps({"landed": [], "returned": [], "note": "a fila está vazia"}, ensure_ascii=False))
+        print(json.dumps({"landed": [], "returned": [], "note": "the queue is empty"}, ensure_ascii=False))
         return
     start = git(repo, "rev-parse", "--verify", f"refs/heads/{target}").stdout.strip()
     base, log, landed, returned = start, [], [], []
@@ -185,12 +185,12 @@ def land(a):
         # Move the branch only if nobody moved it meanwhile, and never touch a dirty checkout of it.
         now = git(repo, "rev-parse", "--verify", f"refs/heads/{target}").stdout.strip()
         if now != start:
-            note = f"o ramo {target} mudou durante a integração; nada foi movido"
+            note = f"branch {target} moved during landing; nothing was moved"
         else:
             checked_out = git(repo, "symbolic-ref", "--short", "HEAD", check=False).stdout.strip() == target
             dirty = bool(git(repo, "status", "--porcelain").stdout.strip())
             if checked_out and dirty:
-                note = f"o ramo {target} está checked out com alterações por gravar; o commit integrado ficou em {base[:8]} e o ramo não foi movido"
+                note = f"branch {target} is checked out with uncommitted changes; the landed commit is {base[:8]} and the branch was not moved"
             elif checked_out:
                 git(repo, "merge", "--ff-only", base)
                 moved, note = True, ""
@@ -198,13 +198,13 @@ def land(a):
                 git(repo, "update-ref", f"refs/heads/{target}", base, start)
                 moved, note = True, ""
     else:
-        note = "nenhuma alteração passou"
+        note = "no change passed"
     pushed = False
     if a.push and moved:
         r = git(repo, "push", "origin", target, check=False)
         pushed = r.returncode == 0
         if not pushed:
-            note = (note + " " if note else "") + f"push falhou: {r.stderr.strip()[-200:]}"
+            note = (note + " " if note else "") + f"push failed: {r.stderr.strip()[-200:]}"
 
     stamp = int(time.time())
     for x in landed:

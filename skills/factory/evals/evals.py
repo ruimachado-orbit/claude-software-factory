@@ -36,14 +36,14 @@ def grade_dir(task, folder):
             try:
                 return subprocess.run(cmd, cwd=d, input=input, stdin=subprocess.DEVNULL if input is None else None, capture_output=True, text=True, timeout=20, env=env)
             except subprocess.TimeoutExpired:
-                return subprocess.CompletedProcess(cmd, 124, "", "demorou mais de 20 s")
+                return subprocess.CompletedProcess(cmd, 124, "", "took more than 20 s")
         try:
             for name, ok, detail in grader.checks(d, run):
                 if isinstance(detail, subprocess.CompletedProcess):
-                    detail = f"código {detail.returncode}; stdout {detail.stdout[:200]!r}; stderr {detail.stderr[-200:]!r}"
+                    detail = f"exit {detail.returncode}; stdout {detail.stdout[:200]!r}; stderr {detail.stderr[-200:]!r}"
                 out.append({"name": name, "ok": bool(ok), "detail": "" if ok else str(detail)[:500]})
         except Exception as e:  # a missing or broken file is a failed outcome, not a crash of the suite
-            out.append({"name": "o corretor conseguiu ler o resultado", "ok": False, "detail": f"{type(e).__name__}: {e}"})
+            out.append({"name": "the grader could read the result", "ok": False, "detail": f"{type(e).__name__}: {e}"})
     return out
 
 
@@ -60,15 +60,15 @@ def check(_):
             idle = all(c["ok"] for c in grade_dir(name, start))
         good = not fails and not idle
         bad += not good
-        print(f"{'ok ' if good else 'MAU'} {name}" + "".join(f"\n    a solução falha: {c['name']}: {c['detail']}" for c in fails) + ("\n    passa sem se fazer nada" if idle else ""))
+        print(f"{'ok ' if good else 'BAD'} {name}" + "".join(f"\n    the solution fails: {c['name']}: {c['detail']}" for c in fails) + ("\n    passes without doing anything" if idle else ""))
     raise SystemExit(bool(bad))
 
 
 def prepare(a):
     chosen = {k: v for k, v in tasks().items() if (not a.task or k in a.task) and (a.suite in ("all", v["suite"]) or a.task)}
     if not chosen or set(a.task or []) - set(chosen):
-        raise SystemExit("nenhuma tarefa corresponde ao pedido")
-    batch, root = time.strftime("%Y%m%d-%H%M%S"), pathlib.Path(tempfile.mkdtemp(prefix="trabalho-"))
+        raise SystemExit("no task matches the request")
+    batch, root = time.strftime("%Y%m%d-%H%M%S"), pathlib.Path(tempfile.mkdtemp(prefix="factory-eval-"))
     trials = []
     for name, t in chosen.items():
         for i in range(1, a.trials + 1):
@@ -108,26 +108,26 @@ def grade(a):
     for o in olds:
         before.update(table(o))
     regress = []
-    print(f"Factory {b['version']}, {len(b['trials'])} tentativa(s), {b['tokens']:,} tokens")
+    print(f"Factory {b['version']}, {len(b['trials'])} trial(s), {b['tokens']:,} tokens")
     for task, ps in table(b).items():
         old = before.get(task)
         worse = old and sum(ps) / len(ps) < sum(old) / len(old)
         regress += [task] if worse or (suites[task] == "regression" and not all(ps)) else []
-        print(f"  {task} [{suites[task]}]: {sum(ps)}/{len(ps)}" + (f", antes {sum(old)}/{len(old)}" if old else "") + ("  REGRESSÃO" if task in regress else "")
-              + ("  pronta a passar para regressão" if suites[task] == "capability" and len(ps) >= 3 and all(ps) else ""))
+        print(f"  {task} [{suites[task]}]: {sum(ps)}/{len(ps)}" + (f", before {sum(old)}/{len(old)}" if old else "") + ("  REGRESSION" if task in regress else "")
+              + ("  ready to graduate to regression" if suites[task] == "capability" and len(ps) >= 3 and all(ps) else ""))
     for t in b["trials"]:
         for c in t["checks"]:
             if not c["ok"]:
-                print(f"    {t['id']} falhou: {c['name']}. {c['detail']}")
+                print(f"    {t['id']} failed: {c['name']}. {c['detail']}")
     false = [t["id"] for t in b["trials"] if t["status"] == "passed" and not t["pass"]]
     alarm = [t["id"] for t in b["trials"] if t["status"] != "passed" and t["pass"]]
-    print(f"Falsas aprovações dos validadores: {len(false)} {false or ''}\nFalsos alarmes: {len(alarm)} {alarm or ''}")
+    print(f"False approvals by the validators: {len(false)} {false or ''}\nFalse alarms: {len(alarm)} {alarm or ''}")
     raise SystemExit(1 if regress else 0)
 
 
 def move(a):
     if a.task not in tasks():
-        raise SystemExit("tarefa desconhecida")
+        raise SystemExit("unknown task")
     p = HERE / "tasks" / a.task / "task.json"
     t = json.loads(p.read_text(encoding="utf-8"))
     t["suite"] = "regression" if a.cmd == "graduate" else "capability"
@@ -146,7 +146,7 @@ def resolve(path):
     for cand in (p, p / "factory.js", p / "skills" / "factory" / "factory.js"):
         if cand.is_file() and cand.name == "factory.js":
             return cand
-    raise SystemExit(f"não encontrei factory.js em {path}")
+    raise SystemExit(f"could not find factory.js in {path}")
 
 
 def fingerprint(factory):
@@ -162,9 +162,9 @@ def ab_prepare(a):
     old, new = resolve(a.old), resolve(a.new)
     chosen = {k: v for k, v in tasks().items() if not a.task or k in a.task}
     if not chosen or set(a.task or []) - set(chosen):
-        raise SystemExit("nenhuma tarefa corresponde ao pedido")
+        raise SystemExit("no task matches the request")
     batch = "ab-" + time.strftime("%Y%m%d-%H%M%S")
-    root = pathlib.Path(tempfile.mkdtemp(prefix="trabalho-ab-"))
+    root = pathlib.Path(tempfile.mkdtemp(prefix="factory-eval-ab-"))
     # Blind labels: which of A and B is the new version is decided at random and kept out of the workflow args.
     import random
     new_label = random.choice(["A", "B"])
@@ -211,12 +211,12 @@ def side_stats(trials):
 def judge(a, b):
     """Blind comparison of two sides. Returns 1 if a is better, -1 if b is better, 0 for a tie, and the reason."""
     if a["passRate"] != b["passRate"]:
-        return (1 if a["passRate"] > b["passRate"] else -1), "taxa de sucesso"
+        return (1 if a["passRate"] > b["passRate"] else -1), "pass rate"
     if a["falseApprovals"] != b["falseApprovals"]:
-        return (1 if a["falseApprovals"] < b["falseApprovals"] else -1), "menos falsas aprovações"
+        return (1 if a["falseApprovals"] < b["falseApprovals"] else -1), "fewer false approvals"
     if a["avgRounds"] is not None and b["avgRounds"] is not None and a["avgRounds"] != b["avgRounds"]:
-        return (1 if a["avgRounds"] < b["avgRounds"] else -1), "menos rondas"
-    return 0, "empate"
+        return (1 if a["avgRounds"] < b["avgRounds"] else -1), "fewer rounds"
+    return 0, "tie"
 
 
 def ab_grade(a):
@@ -238,23 +238,23 @@ def ab_grade(a):
              sides={b["labels"][k]: v for k, v in sides.items()}, blind={"A": sides["A"], "B": sides["B"], "winner": winner, "reason": why},
              winner=b["labels"][winner] if winner else "tie", keepNew=keep_new, reason=why)
     path.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"Comparação às cegas, {len(b['trials'])} tentativa(s):")
+    print(f"Blind comparison, {len(b['trials'])} trial(s):")
     for lab in ("A", "B"):
         x = sides[lab]
-        print(f"  {lab}: {x['passed']}/{x['trials']} certas, rondas médias {x['avgRounds'] if x['avgRounds'] is not None else 'n/d'}, falsas aprovações {x['falseApprovals']}")
-    print(f"  Vencedor às cegas: {winner or 'empate'} ({why})")
-    print(f"Revelação: A = versão {'nova' if new_label == 'A' else 'antiga'} ({b['versions']['new' if new_label == 'A' else 'old']['fingerprint']}), "
-          f"B = versão {'nova' if new_label == 'B' else 'antiga'} ({b['versions']['new' if new_label == 'B' else 'old']['fingerprint']})")
+        print(f"  {lab}: {x['passed']}/{x['trials']} correct, average rounds {x['avgRounds'] if x['avgRounds'] is not None else 'n/a'}, false approvals {x['falseApprovals']}")
+    print(f"  Blind winner: {winner or 'tie'} ({why})")
+    print(f"Reveal: A = {'new' if new_label == 'A' else 'old'} version ({b['versions']['new' if new_label == 'A' else 'old']['fingerprint']}), "
+          f"B = {'new' if new_label == 'B' else 'old'} version ({b['versions']['new' if new_label == 'B' else 'old']['fingerprint']})")
     if keep_new:
-        print("Decisão: a versão nova ganhou. Pode ficar.")
+        print("Decision: the new version won. It may stay.")
     elif winner is None:
-        print("Decisão: empate. A versão nova não provou que é melhor: fica a antiga.")
+        print("Decision: tie. The new version did not prove it is better: the old one stays.")
     else:
-        print("Decisão: a versão antiga ganhou. Fica a antiga; a nova não deve substituí-la.")
+        print("Decision: the old version won. The old one stays; the new one should not replace it.")
     for t in b["trials"]:
         for c in t["checks"]:
             if not c["ok"]:
-                print(f"    {t['id']} falhou: {c['name']}. {c['detail']}")
+                print(f"    {t['id']} failed: {c['name']}. {c['detail']}")
     raise SystemExit(0 if keep_new else 1)
 
 

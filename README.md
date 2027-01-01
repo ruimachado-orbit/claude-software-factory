@@ -2,6 +2,33 @@
 
 Factory is a Claude Code skill that turns a request into a finished, checked deliverable. You type `/factory` and what you want. The skill writes a spec, plans the work, implements it, reviews it, and repeats until the acceptance criteria pass.
 
+## The agent loop
+
+The main agent frames the job: it reads enough of the project to brief agents that cannot see the chat, records assumptions, and starts a run. It then launches `factory.js` through the Workflow tool. That script runs in the background and notifies the main agent when it ends.
+
+Inside the loop:
+
+1. **Spec.** Opus writes the specification, including acceptance criteria.
+2. **Plan.** Opus challenges the spec, freezes it, and splits the work into tasks.
+3. **Implement.** Sonnet carries out the tasks. A task marked hard is built twice in separate copies; a reviewer picks one.
+4. **Validate.** Opus reviews the content. Sonnet uses the final output. A model that is not Claude reviews blindly when OpenCode, Codex, or Gemini is available. If the project already has tests and Stryker or mutmut is installed, mutation testing checks whether those tests catch planted bugs.
+5. **Fix.** Defects go back to an implementer. The loop repeats until every acceptance criterion passes, or until the round limit. The default is 4 rounds; `--rounds N` changes it.
+
+When the workflow ends, the main agent opens the deliverable, runs the most important check, and gives the final verdict. A `passed` status from the workflow is a claim, not the verdict.
+
+```mermaid
+flowchart TD
+  A[Main agent frames the job] --> B[Launch factory.js in the background]
+  B --> C[Opus writes the spec and acceptance criteria]
+  C --> D[Opus plans the work]
+  D --> E[Sonnet implements]
+  E --> F[Validate: Opus reviews content, Sonnet uses the output]
+  F --> G{Every criterion passes?}
+  G -->|No, rounds remain| H[Fix defects]
+  H --> F
+  G -->|Yes, or rounds exhausted| I[Main agent checks the deliverable and gives the verdict]
+```
+
 It is built for code, documents, research, data, and other work that can be judged against a written spec.
 
 Author: Rui Machado / Maio Labs. License: Apache-2.0.
@@ -128,11 +155,12 @@ None of these values are secrets. Do not put API keys in this repository.
 | `FACTORY_OPENCODE_MODEL` | unset | OpenCode `provider/model` for cross-model review |
 | `FACTORY_ARTIFACT_SLUG` | unset | Your Claude artifact slug for shared lessons and runs. If unset, Factory stays local |
 | `FACTORY_ARTIFACT_URL` | unset | Optional page URL of that artifact |
-| `FACTORY_MACHINE_NAME` | hostname | Label written to the shared artifact in the `machine` field |
+| `FACTORY_MACHINE_NAME` | unset | Opt-in label for the shared artifact `machine` field. If unset, Factory stores a local anonymous id in `$FACTORY_HOME/machine.id` and never sends the hostname |
+| `FACTORY_SEND_PROJECT_NAME` | unset | Opt-in. Set to `1` to send the project folder name in the shared artifact `project` field. If unset, that field is the neutral value `project` |
 
 Shared memory is off until you set `FACTORY_ARTIFACT_SLUG` to an artifact on your own Claude account, with collections `lessons` and `runs`. Create that artifact yourself. This repository does not ship an artifact id.
 
-When shared memory is on, `metrics.py export` sends metrics, a generic kind of work, the project folder name, and the machine label. It does not send titles, paths, code, or quoted work. Set `FACTORY_MACHINE_NAME` if the hostname should stay private.
+When shared memory is on, `metrics.py export` sends metrics and a generic kind of work. It does not send titles, paths, code, quoted work, or the machine hostname. The project folder name is sent only when `FACTORY_SEND_PROJECT_NAME` is set.
 
 ## Layout
 

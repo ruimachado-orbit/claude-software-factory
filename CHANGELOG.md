@@ -13,3 +13,5 @@ First public release of the Claude Code `/factory` skill.
 - Optional lander (`--land`) that integrates queued changes in a temporary worktree.
 - Eval suite with graders, capability/regression suites, and blind A/B comparison of factory versions.
 - Per-project decision files: `specs/design-principles.md`, `specs/project-goals.md`, and `specs/empirical-research.md`.
+- Cockpit, shared dashboard, workflow labels, and helper CLI messages are in English. Eval task fixtures stay in Portuguese.
+- Shared-memory export does not send the machine hostname. `FACTORY_MACHINE_NAME` opts in to a chosen label; otherwise a local anonymous id is used. The project folder name is sent only when `FACTORY_SEND_PROJECT_NAME` is set.

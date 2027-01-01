@@ -11,7 +11,7 @@
 
 Data lives in ~/.claude/factory (or $FACTORY_HOME).
 """
-import argparse, hashlib, json, os, pathlib, platform, re, sys, time, unicodedata
+import argparse, hashlib, json, os, pathlib, re, sys, time, unicodedata
 
 import cockpit
 
@@ -65,7 +65,7 @@ def version():
 
 def duration(s):
     if s is None:
-        return "n/d"
+        return "n/a"
     s = round(s)
     return f"{s}s" if s < 60 else f"{s//60}m{s%60:02}s" if s < 3600 else f"{s//3600}h{s%3600//60:02}m"
 
@@ -113,7 +113,7 @@ def result(a):
     # Recording the same file twice must not count it twice.
     run["launches"] = [l for l in run["launches"] if l["source"] != launch["source"]] + [launch]
     save(run)
-    print(f"{launch['status']}: {len(launch['history'])} ronda(s), {len(agents)} agentes")
+    print(f"{launch['status']}: {len(launch['history'])} round(s), {len(agents)} agents")
 
 
 def finish(a):
@@ -123,8 +123,8 @@ def finish(a):
     save(run)
     s = summary(run)
     rate = f"{s['agentsOk']}/{s['agentsJudged']}" + (f" ({round(100*s['agentsOk']/s['agentsJudged'])}%)" if s["agentsJudged"] else "")
-    print(f"Lead time (spec → entrega): {duration(s['leadTime'])} · total: {duration(s['totalTime'])} · "
-          f"rondas: {s['rounds']} · agentes com sucesso: {rate}")
+    print(f"Lead time (spec → delivery): {duration(s['leadTime'])} · total: {duration(s['totalTime'])} · "
+          f"rounds: {s['rounds']} · agents succeeded: {rate}")
     print(f"Cockpit: {COCKPIT}")
 
 
@@ -144,7 +144,7 @@ def measured():
 
 
 def record(run, seen, kind=None, used=(), learned=()):
-    """Numbers, a generic kind of work, and the names of the project and machine: no title, path, spec or evidence."""
+    """Numbers and a generic kind of work. Project and machine labels stay neutral unless the user opts in."""
     live = seen.get(run["id"]) or {}
     roles = {}
     for l in run["launches"]:
@@ -154,7 +154,7 @@ def record(run, seen, kind=None, used=(), learned=()):
                 roles[x["role"]] = (good + x["ok"], total + 1)
     # The run id holds the title, so only its timestamp leaves the machine.
     return {"path": f"runs/{run['id'][:15]}", "data": {
-        "kind": kind or run.get("kind") or "", "project": os.path.basename(run["workdir"].rstrip("/")), "machine": os.environ.get("FACTORY_MACHINE_NAME") or platform.node(),
+        "kind": kind or run.get("kind") or "", "project": cockpit.project_label(run["workdir"]), "machine": cockpit.machine_label(),
         "cost": round(live["cost"], 2) if live.get("cost") is not None else None, "test": bool(live.get("test")), "startedAt": round(run["startedAt"]),
         "deliveredAt": round(run["deliveredAt"]) if run["deliveredAt"] else None,
         "verdict": run["verdict"], **summary(run),
@@ -222,8 +222,8 @@ def adopt(docs):
     ids, changed = {f.stem[:15]: f.stem for f in RUNS.glob("*.json")}, False
     for k, d in docs.items():
         h, key = d["data"].get("human"), ids.get(k)
-        machine = os.environ.get("FACTORY_MACHINE_NAME") or platform.node()
-        if key and h and d["data"].get("machine") == machine and h.get("at", 0) > known.get(key, {}).get("at", 0):
+        machine = cockpit.machine_label()
+        if key and h and d["data"].get("machine") in (None, "local", machine) and h.get("at", 0) > known.get(key, {}).get("at", 0):
             known[key], changed = h, True
     if changed:
         write(VERDICTS, json.dumps(known, ensure_ascii=False, indent=1))
@@ -246,7 +246,7 @@ def pick(a):
     for key, doc in docs.items():
         l = doc["data"]
         tags = {str(t).lower() for t in l.get("tags", [])}
-        match = len(tags & want) + (0.5 if "geral" in tags else 0)
+        match = len(tags & want) + (0.5 if tags & {"general", "geral"} else 0)
         if l.get("status") in ("retired", "enforced") or not match or not l.get("rule"):  # enforced lessons are checks now, not prompt text
             continue
         wins, losses = l.get("wins", 0), l.get("losses", 0)

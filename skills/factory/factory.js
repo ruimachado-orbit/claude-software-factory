@@ -1,12 +1,12 @@
 export const meta = {
   name: 'factory',
-  description: 'Spec, plano, implementação e validação em ciclo, até todos os critérios da spec passarem',
+  description: 'Spec, plan, implementation and validation in a loop, until every spec criterion passes',
   phases: [
-    { title: 'Spec', detail: 'Opus escreve requisitos e critérios de aceitação', model: 'opus' },
-    { title: 'Plano', detail: 'Opus critica a spec, fecha-a e divide o trabalho', model: 'opus' },
-    { title: 'Implementação', detail: 'Sonnet executa as tarefas, em paralelo quando possível', model: 'sonnet' },
-    { title: 'Validação', detail: 'Opus revê o conteúdo, Sonnet usa o output final' },
-    { title: 'Correção', detail: 'Sonnet corrige, Opus assume o que persistir' },
+    { title: 'Spec', detail: 'Opus writes requirements and acceptance criteria', model: 'opus' },
+    { title: 'Plan', detail: 'Opus challenges the spec, freezes it and splits the work', model: 'opus' },
+    { title: 'Implement', detail: 'Sonnet carries out the tasks, in parallel when possible', model: 'sonnet' },
+    { title: 'Validate', detail: 'Opus reviews the content, Sonnet uses the final output' },
+    { title: 'Fix', detail: 'Sonnet fixes, Opus takes over what remains' },
   ],
 }
 
@@ -112,8 +112,8 @@ const WORK = obj({
 })
 
 const CATEGORY = {
-  type: 'string', enum: ['nenhuma', 'requisito em falta', 'erro de lógica', 'caso limite', 'não funciona', 'facto sem suporte', 'incoerência', 'forma'],
-  description: 'kind of defect; nenhuma only when the verdict is pass or unverified',
+  type: 'string', enum: ['none', 'missing requirement', 'logic error', 'edge case', 'does not work', 'unsupported fact', 'inconsistency', 'form', 'nenhuma', 'requisito em falta', 'erro de lógica', 'caso limite', 'não funciona', 'facto sem suporte', 'incoerência', 'forma'],
+  description: 'kind of defect; none only when the verdict is pass or unverified',
 }
 
 const VERDICT = obj({
@@ -169,7 +169,7 @@ const scoreboard = () => {
   const judged = agents.filter(a => a.ok !== null)
   const good = judged.filter(a => a.ok).length
   const lead = since(specAt)
-  log(`Agentes com sucesso: ${good}/${judged.length} (${Math.round(100 * good / Math.max(1, judged.length))}%)${lead ? ` · lead time desde a spec: ${lead}` : ''}`)
+  log(`Agents succeeded: ${good}/${judged.length} (${Math.round(100 * good / Math.max(1, judged.length))}%)${lead ? ` · lead time since the spec: ${lead}` : ''}`)
 }
 
 const absorb = (w) => {
@@ -212,10 +212,10 @@ if (!spec) return { status: 'error', reason: 'the spec writer did not return a s
 tick(spec)
 specAt = latest
 assumptions.push(...spec.assumptions)
-log(`Spec escrita: ${spec.requirements.length} requisitos, ${spec.criteria.length} critérios · ${SPEC}`)
+log(`Spec written: ${spec.requirements.length} requirements, ${spec.criteria.length} criteria · ${SPEC}`)
 
 // ---------- Plan ----------
-phase('Plano')
+phase('Plan')
 const plan = await agent(`You did not write the spec. First challenge it, then plan the work for a small team of implementers.
 
 ${BRIEF}
@@ -228,8 +228,8 @@ ${BRIEF}
 
 Write no other files. The spec writer returned these criteria:
 ${spec.criteria.map(c => `${c.id} (${c.requirement}) [${c.kind}] ${c.text} (check: ${c.how})`).join('\n')}`,
-  { label: 'plano', phase: 'Plano', model: 'opus', effort: 'high', schema: PLAN })
-track('plano', 'Plano', 'opus', plan)
+  { label: 'plan', phase: 'Plan', model: 'opus', effort: 'high', schema: PLAN })
+track('plan', 'Plan', 'opus', plan)
 if (!plan) return { status: 'error', reason: 'the planner did not return a plan', workdir: job.workdir, specPath: SPEC, agents, history }
 tick(plan)
 
@@ -240,15 +240,15 @@ const uncovered = plan.criteria.filter(c => !plan.tasks.some(t => t.covers.inclu
 if (uncovered.length) {
   const last = plan.tasks.reduce((a, b) => (b.wave >= a.wave ? b : a))
   last.covers.push(...uncovered)
-  log(`Critérios sem tarefa no plano, atribuídos a "${last.title}": ${uncovered.join(', ')}`)
+  log(`Criteria with no task in the plan, assigned to "${last.title}": ${uncovered.join(', ')}`)
 }
-if (plan.specChanges.length) log(`Spec corrigida antes de implementar: ${plan.specChanges.map(x => short(x)).join(' | ')}`)
-log(`Plano: ${plan.tasks.length} tarefa(s) para ${plan.criteria.length} critérios`)
+if (plan.specChanges.length) log(`Spec corrected before implementation: ${plan.specChanges.map(x => short(x)).join(' | ')}`)
+log(`Plan: ${plan.tasks.length} task(s) for ${plan.criteria.length} criteria`)
 
 const CRITERIA = plan.criteria.map(c => `${c.id} (${c.requirement}) [${c.kind}] ${c.text} (check: ${c.how})`).join('\n')
 
 // ---------- Implement ----------
-phase('Implementação')
+phase('Implement')
 const incomplete = []
 const blindBuilds = []
 const waves = [...new Set(plan.tasks.map(t => t.wave))].sort((a, b) => a - b)
@@ -274,7 +274,7 @@ Read the spec before you start. It is frozen: never edit it or the plan. If part
 ${where}
 Check your own work before you finish, by running or opening it. Report only what you actually did.`
 const record = (t, label, w) => {
-  const a = track(label, 'Implementação', t.hard ? 'opus' : 'sonnet', w)
+  const a = track(label, 'Implement', t.hard ? 'opus' : 'sonnet', w)
   if (w) { absorb(w); a.ok = null; a.covers = t.covers } else incomplete.push(t.title)
 }
 
@@ -290,25 +290,25 @@ Run:
   (cd "${job.workdir}" && tar --exclude='./specs/blind' -cf - .) | (cd "${root}/X" && tar -xf -)
   (cd "${job.workdir}" && tar --exclude='./specs/blind' -cf - .) | (cd "${root}/Y" && tar -xf -)
 If tar is not available, copy the files with cp -R instead, leaving out specs/blind. Do not change the working directory. Report the two paths.`,
-    { label: `preparar cópias T${n}`, phase: 'Implementação', model: 'sonnet', schema: WORK })
-  track(`preparar cópias T${n}`, 'Implementação', 'sonnet', prep)
+    { label: `prepare copies T${n}`, phase: 'Implement', model: 'sonnet', schema: WORK })
+  track(`prepare copies T${n}`, 'Implement', 'sonnet', prep)
   if (!prep) {
-    const label = `implementar T${n}: ${t.title}`
+    const label = `implement T${n}: ${t.title}`
     const w = await agent(taskPrompt(t, `Write only these files: ${t.files.join(', ') || '(those the task names)'}. Others may be working in the same directory.`),
-      { label, phase: 'Implementação', model: 'opus', schema: WORK })
+      { label, phase: 'Implement', model: 'opus', schema: WORK })
     record(t, label, w)
-    blindBuilds.push({ task: t.title, mode: 'simples', reason: 'não foi possível preparar as cópias' })
+    blindBuilds.push({ task: t.title, mode: 'simple', reason: 'could not prepare the copies' })
     return
   }
   const copies = ['X', 'Y']
   const built = await parallel(copies.map(c => () => agent(taskPrompt(t, `You are one of two builders of this same task. The other works in another copy and you must not look at it.
 Your working directory is the copy ${root}/${c}. Work only inside it, never in ${job.workdir}. Paths in the task are relative to the working directory: read them inside your copy.
 Write only these files, inside your copy: ${t.files.join(', ') || '(those the task names)'}.`),
-    { label: `implementar T${n}${c}: ${t.title}`, phase: 'Implementação', model: 'opus', schema: WORK })))
-  built.forEach((w, i) => { const a = track(`implementar T${n}${copies[i]}: ${t.title}`, 'Implementação', 'opus', w); if (w) a.ok = null; a.covers = t.covers })
+    { label: `implement T${n}${c}: ${t.title}`, phase: 'Implement', model: 'opus', schema: WORK })))
+  built.forEach((w, i) => { const a = track(`implement T${n}${copies[i]}: ${t.title}`, 'Implement', 'opus', w); if (w) a.ok = null; a.covers = t.covers })
   const alive = copies.filter((c, i) => built[i])
   let winner = alive[0] || 'X'
-  let why = alive.length === 1 ? 'só um dos construtores terminou' : 'nenhum construtor terminou'
+  let why = alive.length === 1 ? 'only one builder finished' : 'no builder finished'
   if (alive.length === 2) {
     const pick = await agent(`Two builders did the same task without seeing each other's work, in ${root}/X and ${root}/Y. You do not know who built which, and must not try to find out.
 Compare them against the task and the criteria: run or open both. Pick the one that satisfies more criteria with fewer defects. Do not merge them and do not change either.
@@ -320,10 +320,10 @@ ${t.instructions}
 Criteria this task must satisfy: ${t.covers.join(', ') || 'none directly'}
 
 Return winner "X" or "Y" and the reason, with the evidence you got by running or opening each.`,
-      { label: `escolher T${n} (às cegas)`, phase: 'Implementação', model: 'opus', schema: obj({ winner: { type: 'string', enum: ['X', 'Y'] }, reason: str, clock }) })
-    track(`escolher T${n} (às cegas)`, 'Validação', 'opus', pick)
+      { label: `pick T${n} (blind)`, phase: 'Implement', model: 'opus', schema: obj({ winner: { type: 'string', enum: ['X', 'Y'] }, reason: str, clock }) })
+    track(`pick T${n} (blind)`, 'Validate', 'opus', pick)
     if (pick) { winner = pick.winner; why = pick.reason }
-    else why = 'o revisor não escolheu; ficou a primeira cópia que terminou'
+    else why = 'the reviewer did not choose; the first copy that finished was kept'
   }
   const loser = winner === 'X' ? 'Y' : 'X'
   let adopt = null
@@ -333,23 +333,23 @@ Chosen copy: ${root}/${winner}
 Working directory: ${job.workdir}
 Copy every file of the chosen copy over the working directory, except specs/blind (do not copy specs/blind). Keep the other copy (${root}/${loser}) as it is, for the record.
 Files the task was allowed to write: ${t.files.join(', ') || '(those the task names)'}. Report what changed.`,
-      { label: `adotar T${n}${winner}`, phase: 'Implementação', model: 'sonnet', schema: WORK })
-    track(`adotar T${n}${winner}`, 'Implementação', 'sonnet', adopt)
+      { label: `adopt T${n}${winner}`, phase: 'Implement', model: 'sonnet', schema: WORK })
+    track(`adopt T${n}${winner}`, 'Implement', 'sonnet', adopt)
   }
   const chosen = built[copies.indexOf(winner)]
-  if (chosen && adopt) { absorb(chosen); changes.push(`Construção às cegas de T${n}: escolhida a cópia ${winner}. ${why}`) }
+  if (chosen && adopt) { absorb(chosen); changes.push(`Blind build of T${n}: chose copy ${winner}. ${why}`) }
   else incomplete.push(t.title)
-  blindBuilds.push({ task: t.title, mode: 'às cegas', builders: alive.length, winner, reason: short(why, 300), adopted: !!adopt })
+  blindBuilds.push({ task: t.title, mode: 'blind', builders: alive.length, winner, reason: short(why, 300), adopted: !!adopt })
 }
 
 for (const wave of waves) {
   const tasks = plan.tasks.filter(t => t.wave === wave)
   const normal = tasks.filter(t => !t.hard)
   const hard = tasks.filter(t => t.hard)
-  const label = t => `implementar T${plan.tasks.indexOf(t) + 1}: ${t.title}`
+  const label = t => `implement T${plan.tasks.indexOf(t) + 1}: ${t.title}`
   if (normal.length) {
     const done = await parallel(normal.map(t => () => agent(taskPrompt(t, `Write only these files: ${t.files.join(', ') || '(those the task names)'}. Others may be working in the same directory.`),
-      { label: label(t), phase: 'Implementação', model: 'sonnet', schema: WORK })))
+      { label: label(t), phase: 'Implement', model: 'sonnet', schema: WORK })))
     done.forEach((w, i) => record(normal[i], label(normal[i]), w))
   }
   // Hard tasks run one after another, because each one replaces the working directory with the chosen copy.
@@ -363,7 +363,7 @@ let status = 'max_rounds'
 let previous = []
 let round = 0
 let pendingFix = null
-const kindName = { content: 'conteúdo', output: 'output' }
+const kindName = { content: 'content', output: 'output' }
 
 const validate = (kind) => {
   const mine = plan.criteria.filter(c => c.kind === kind)
@@ -391,11 +391,11 @@ Do not raise new matters of taste at this stage.` : ''}
 
 pass needs direct evidence. Use unverified when you could not check it, and say why.
 Issue severity: blocker = unusable or wrong; major = the person who asked would send it back; minor = everything else.`,
-    { label: `validar ${kindName[kind]} · ronda ${round}`, phase: 'Validação', model: kind === 'content' ? 'opus' : 'sonnet', effort: kind === 'content' ? 'high' : 'medium', schema: VERDICT })
+    { label: `validate ${kindName[kind]} · round ${round}`, phase: 'Validate', model: kind === 'content' ? 'opus' : 'sonnet', effort: kind === 'content' ? 'high' : 'medium', schema: VERDICT })
 }
 
 while (round < MAX_ROUNDS) {
-  if (outOfBudget()) { status = 'budget'; log('A parar: orçamento de tokens quase esgotado'); break }
+  if (outOfBudget()) { status = 'budget'; log('Stopping: token budget almost exhausted'); break }
   round++
 
 const CROSS = obj({
@@ -441,14 +441,14 @@ ${crossSteps}${manualSteps}
 3. If none is available, review the final output yourself, as an independent validator would: use it as its recipient would, and report only defects you can demonstrate. Set fallback to true, harness to "claude (fallback)" and model to "claude".
 4. Record the outcome in ${QUALITY} under "crossModel": {"harness", "model", "fallback", "round": ${round}, "failed": [ids of criteria it failed], "issues": number of issues}. Keep the other keys of that file.
 Do not modify the deliverable or the spec. Return harness, model and one result for every criterion id.`,
-  { label: `validar cruzado · ronda ${round}`, phase: 'Validação', model: 'sonnet', effort: 'medium', schema: CROSS })
+  { label: `cross-validate · round ${round}`, phase: 'Validate', model: 'sonnet', effort: 'medium', schema: CROSS })
 const crossLog = []
 
   const [content, output, cross] = await parallel([() => validate('content'), () => validate('output'), () => crossValidate()])
   const verdicts = { content, output }
-  track(`validar conteúdo · ronda ${round}`, 'Validação', 'opus', content)
-  track(`validar output · ronda ${round}`, 'Validação', 'sonnet', output)
-  track(`validar cruzado · ronda ${round}`, 'Validação', cross && !cross.fallback ? cross.harness : 'sonnet', cross)
+  track(`validate content · round ${round}`, 'Validate', 'opus', content)
+  track(`validate output · round ${round}`, 'Validate', 'sonnet', output)
+  track(`cross-validate · round ${round}`, 'Validate', cross && !cross.fallback ? cross.harness : 'sonnet', cross)
   tick(cross)
   tick(content); tick(output)
 
@@ -461,13 +461,13 @@ const crossLog = []
   // The cross-model reviewer can only add a demonstrated failure; it never turns a failure into a pass.
   if (cross) for (const c of criteria) {
     const x = (cross.results || []).find(r => r.id === c.id)
-    if (x && x.verdict === 'fail' && c.verdict !== 'fail') { c.verdict = 'fail'; c.evidence = `${c.evidence} | revisão cruzada (${cross.harness}): ${x.evidence}` }
+    if (x && x.verdict === 'fail' && c.verdict !== 'fail') { c.verdict = 'fail'; c.evidence = `${c.evidence} | cross review (${cross.harness}): ${x.evidence}` }
   }
   if (cross) {
     crossLog.push({ round, harness: cross.harness, model: cross.model || '', fallback: !!cross.fallback, failed: (cross.results || []).filter(r => r.verdict === 'fail').map(r => r.id) })
-    log(`Ronda ${round}: revisão cruzada por ${cross.fallback ? 'Claude (sem harness externo disponível)' : cross.harness}`)
+    log(`Round ${round}: cross review by ${cross.fallback ? 'Claude (no external harness available)' : cross.harness}`)
   }
-  const issues = [content, output].filter(Boolean).flatMap(v => v.issues).concat(cross ? (cross.issues || []).map(i => ({ ...i, where: `${i.where} (revisão cruzada)` })) : [])
+  const issues = [content, output].filter(Boolean).flatMap(v => v.issues).concat(cross ? (cross.issues || []).map(i => ({ ...i, where: `${i.where} (cross review)` })) : [])
   const failing = criteria.filter(c => c.verdict !== 'pass')
   const serious = issues.filter(i => i.severity !== 'minor')
   const open = [
@@ -489,10 +489,10 @@ const crossLog = []
     const vs = criteria.filter(c => covered.includes(c.id)).map(c => c.verdict)
     return vs.includes('fail') ? false : vs.length && vs.every(v => v === 'pass') ? true : null
   }
-  if (round === 1) agents.filter(a => a.role === 'Implementação' && a.ok === null).forEach(a => { a.ok = judge(a.covers) })
+  if (round === 1) agents.filter(a => a.role === 'Implement' && a.ok === null).forEach(a => { a.ok = judge(a.covers) })
   if (pendingFix) { pendingFix.ok = !open.length ? true : content && output ? false : null; pendingFix = null }
 
-  log(`Ronda ${round}/${MAX_ROUNDS}: ${criteria.length - failing.length}/${criteria.length} critérios passam · ${serious.length} defeito(s) grave(s)`)
+  log(`Round ${round}/${MAX_ROUNDS}: ${criteria.length - failing.length}/${criteria.length} criteria pass · ${serious.length} serious defect(s)`)
   failing.forEach(c => log(`${c.verdict === 'fail' ? '✗' : '?'} ${c.id} (${c.requirement}) ${short(c.text)}`))
   serious.forEach(i => log(`! ${short(`${i.where}: ${i.problem}`)}`))
   scoreboard()
@@ -515,7 +515,7 @@ const crossLog = []
   changes = []
   blocked = []
   specProblems = []
-  const fixLabel = `corrigir · ronda ${round}${escalate ? ' (Opus)' : ''}`
+  const fixLabel = `fix · round ${round}${escalate ? ' (Opus)' : ''}`
   const fixed = await agent(`Fix the defects found by independent validators.
 ${escalate ? '\nEarlier fixes did not hold. Find the root cause before changing anything, and change the approach if it is the problem.\n' : ''}
 ${BRIEF}
@@ -532,10 +532,10 @@ ${list(open)}
 Fix every defect at its cause, without breaking what already passes. Reproduce each one first and check it again afterwards. An unverified criterion needs whatever would let it be verified.
 The spec is frozen: never edit it. If a criterion itself is wrong or impossible, report it in specProblems.
 Do not weaken tests, checks or claims just to obtain a pass. If a defect is mistaken, leave the work as it is and explain why in the summary.`,
-    { label: fixLabel, phase: 'Correção', model: escalate ? 'opus' : 'sonnet', schema: WORK })
-  const f = track(fixLabel, 'Correção', escalate ? 'opus' : 'sonnet', fixed)
+    { label: fixLabel, phase: 'Fix', model: escalate ? 'opus' : 'sonnet', schema: WORK })
+  const f = track(fixLabel, 'Fix', escalate ? 'opus' : 'sonnet', fixed)
   if (fixed) { history[history.length - 1].fix = short(fixed.summary, 600); absorb(fixed); f.ok = null; pendingFix = f }
-  else log(`Ronda ${round}: o agente de correção falhou, a validar de novo`)
+  else log(`Round ${round}: the fix agent failed, validating again`)
 }
 
 if (blocked.length && status === 'max_rounds') status = 'blocked'

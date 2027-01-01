@@ -15,7 +15,12 @@ fails, the status is "unavailable" and the Claude validator reviews instead.
 import argparse, json, os, pathlib, re, shutil, signal, subprocess, sys
 
 HOME = pathlib.Path.home()
-CATEGORIES = ["nenhuma", "requisito em falta", "erro de lógica", "caso limite", "não funciona", "facto sem suporte", "incoerência", "forma"]
+CATEGORIES = ["none", "missing requirement", "logic error", "edge case", "does not work", "unsupported fact", "inconsistency", "form"]
+CATEGORY_ALIAS = {
+    "nenhuma": "none", "requisito em falta": "missing requirement", "erro de lógica": "logic error",
+    "caso limite": "edge case", "não funciona": "does not work", "facto sem suporte": "unsupported fact",
+    "incoerência": "inconsistency", "forma": "form",
+}
 PREFERRED = [
     "opencode/deepseek-v4.1-flash-free", "opencode/nemotron-3.5-super-vl-free", "opencode/hy4-flash-free",
     "opencode/mimo-v2.6-flash-free", "opencode/glm-5.3", 
@@ -130,16 +135,16 @@ def normalize(obj, expected):
         v = r.get("verdict")
         if v not in ("pass", "fail", "unverified"):
             v = "unverified"
-        c = r.get("category")
+        c = CATEGORY_ALIAS.get(r.get("category"), r.get("category"))
         if c not in CATEGORIES:
-            c = "erro de lógica" if v == "fail" else "nenhuma"
+            c = "logic error" if v == "fail" else "none"
         results[r["id"]] = {"id": r["id"], "verdict": v, "evidence": str(r.get("evidence") or "no evidence given"), "category": c}
     if not results:
         return None
     if expected:
         if not any(k in results for k in expected):
             return None
-        ordered = [results.get(k) or {"id": k, "verdict": "unverified", "evidence": "the external reviewer returned no verdict", "category": "nenhuma"} for k in expected]
+        ordered = [results.get(k) or {"id": k, "verdict": "unverified", "evidence": "the external reviewer returned no verdict", "category": "none"} for k in expected]
     else:
         ordered = list(results.values())
     issues = []
@@ -147,7 +152,9 @@ def normalize(obj, expected):
         if not isinstance(x, dict):
             continue
         sev = x.get("severity") if x.get("severity") in ("blocker", "major", "minor") else "minor"
-        c = x.get("category") if x.get("category") in CATEGORIES else "erro de lógica"
+        c = CATEGORY_ALIAS.get(x.get("category"), x.get("category"))
+        if c not in CATEGORIES:
+            c = "logic error"
         issues.append({"severity": sev, "category": c, "where": str(x.get("where") or "deliverable"),
                        "problem": str(x.get("problem") or ""), "fix": str(x.get("fix") or "")})
     return {"results": ordered, "issues": issues}
@@ -181,7 +188,7 @@ CRITERIA TO JUDGE
 """ + "\n".join(lines) + """
 
 Answer only with one JSON object, with one result for every criterion id:
-{"results":[{"id":"C1","verdict":"pass|fail|unverified","evidence":"file and passage","category":"nenhuma"}],"issues":[{"severity":"blocker|major|minor","category":"erro de lógica","where":"file","problem":"...","fix":"..."}]}
+{"results":[{"id":"C1","verdict":"pass|fail|unverified","evidence":"file and passage","category":"none"}],"issues":[{"severity":"blocker|major|minor","category":"logic error","where":"file","problem":"...","fix":"..."}]}
 Allowed categories: """ + ", ".join(CATEGORIES) + """. Use unverified when you could not check a criterion.
 """
     ids = [c.get("id") for c in criteria if isinstance(c, dict) and c.get("id")]
@@ -203,7 +210,7 @@ def review(a):
         r = run(cmd, cwd=workdir, timeout=a.timeout, env=env)
         got = normalize(extract(r.stdout), ids) if r.returncode == 0 else None
         attempts.append({"harness": harness, "model": model, "ok": bool(got),
-                         "detail": "" if got else f"código {r.returncode}: {((r.stderr or '') + (r.stdout or ''))[-300:]}"})
+                         "detail": "" if got else f"exit {r.returncode}: {((r.stderr or '') + (r.stdout or ''))[-300:]}"})
         if got:
             return {"status": "ok", "harness": harness, "model": model, "fallback": False, **got, "attempts": attempts}
         return None
@@ -225,9 +232,9 @@ def review(a):
                 return got
         else:
             if not any(x["harness"] == "opencode" for x in attempts):
-                attempts.append({"harness": "opencode", "model": "", "ok": False, "detail": "o OpenCode não indicou nenhum modelo que não seja Claude"})
+                attempts.append({"harness": "opencode", "model": "", "ok": False, "detail": "OpenCode listed no model that is not Claude"})
     else:
-        attempts.append({"harness": "opencode", "model": "", "ok": False, "detail": "o OpenCode não está instalado"})
+        attempts.append({"harness": "opencode", "model": "", "ok": False, "detail": "OpenCode is not installed"})
 
     env = base_env()
     codex = shutil.which("codex", path=search_path())

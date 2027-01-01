@@ -72,7 +72,7 @@ def stryker_cmd(root):
 def js(root, budget, max_mutants):
     cmd = stryker_cmd(root)
     if not cmd:
-        return {"status": "skipped", "tool": "stryker", "reason": "o Stryker não está instalado no projeto (node_modules/.bin/stryker) nem no sistema; nada foi instalado"}
+        return {"status": "skipped", "tool": "stryker", "reason": "Stryker is not installed in the project (node_modules/.bin/stryker) or on the system; nothing was installed"}
     with tempfile.TemporaryDirectory(prefix="factory-mut-") as t:
         d = pathlib.Path(t) / "p"
         copy_project(root, d)
@@ -80,7 +80,7 @@ def js(root, budget, max_mutants):
         args = cmd + ["--reporters", "json", "--concurrency", "2"]
         r = run(args, d, budget)
         if not report.exists():
-            return {"status": "skipped", "tool": "stryker", "reason": f"o Stryker não produziu relatório (código {r.returncode}): {(r.stderr or r.stdout)[-300:]}"}
+            return {"status": "skipped", "tool": "stryker", "reason": f"Stryker produced no report (exit {r.returncode}): {(r.stderr or r.stdout)[-300:]}"}
         data = json.loads(report.read_text(encoding="utf-8"))
     killed = survived = total = 0
     survivors = []
@@ -103,7 +103,7 @@ def js(root, budget, max_mutants):
 def python(root, budget, max_mutants):
     mutmut = shutil.which("mutmut")
     if not mutmut:
-        return {"status": "skipped", "tool": "mutmut", "reason": "o mutmut não está instalado (comando mutmut não encontrado); nada foi instalado"}
+        return {"status": "skipped", "tool": "mutmut", "reason": "mutmut is not installed (mutmut command not found); nothing was installed"}
     with tempfile.TemporaryDirectory(prefix="factory-mut-") as t:
         d = pathlib.Path(t) / "p"
         copy_project(root, d)
@@ -113,7 +113,7 @@ def python(root, budget, max_mutants):
             sources = sorted(str(f.relative_to(d)) for f in files(d, (".py",))
                              if not (f.name.startswith("test_") or f.name.endswith("_test.py") or f.name in ("conftest.py", "setup.py")))
             if not sources:
-                return {"status": "skipped", "tool": "mutmut", "reason": "não há módulos Python para mutar além dos testes"}
+                return {"status": "skipped", "tool": "mutmut", "reason": "there are no Python modules to mutate besides the tests"}
             with open(d / "setup.cfg", "a", encoding="utf-8") as f:
                 f.write("\n[mutmut]\nsource_paths=" + ", ".join(sources) + "\n")
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
@@ -156,14 +156,14 @@ def python2_sections(text, r):
     killed = counts.get("Killed", 0) + counts.get("Timeout", 0)
     survived = counts.get("Survived", 0) + counts.get("Suspicious", 0)
     if not (killed + survived):
-        return {"status": "skipped", "tool": "mutmut", "reason": f"o mutmut não deu resultados (código {r.returncode}): {((r.stderr or '') + text)[-300:]}"}
+        return {"status": "skipped", "tool": "mutmut", "reason": f"mutmut produced no results (exit {r.returncode}): {((r.stderr or '') + text)[-300:]}"}
     return score_result("mutmut", "python", killed, survived, killed + survived, survivors)
 
 
 def score_result(tool, language, killed, survived, total, survivors):
     return {"status": "ok", "tool": tool, "language": language, "killed": killed, "survived": survived, "total": total,
             "score": round(100 * killed / total, 1) if total else None, "survivors": survivors,
-            "reason": "" if total else "nenhum mutante foi gerado"}
+            "reason": "" if total else "no mutant was generated"}
 
 
 def merge_report(path, result):
@@ -189,7 +189,7 @@ def main():
     root = pathlib.Path(a.workdir).resolve()
     lang = detect(root) if root.is_dir() else None
     if not lang:
-        result = {"status": "skipped", "tool": None, "reason": "o projeto não tem testes próprios detetáveis (package.json com script de teste, ou ficheiros test_*.py)"}
+        result = {"status": "skipped", "tool": None, "reason": "the project has no detectable tests of its own (package.json with a test script, or test_*.py files)"}
     else:
         result = (js if lang == "js" else python)(root, a.budget, a.max_mutants)
     if a.report:
