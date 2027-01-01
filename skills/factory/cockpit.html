@@ -139,7 +139,7 @@ function flow(){
   const order=list.map(([k])=>lanes.get(k).el),box=$('lanes');if(order.some((e,i)=>box.children[i]!==e))box.replaceChildren(...order);
   $('fH').innerHTML=NODES.map((n,i)=>i===5?`<div><b>&nbsp;</b><span>${n}</span></div>`:`<div class="${tot[i]?'on':''}"><b>${tot[i]}</b><span>${n}</span></div>`).join('');
   const n=tot.reduce((a,b)=>a+b),pr=list.filter(([,x])=>x.some(isLive)).length;
-  $('fT').textContent=RP?'Replaying a run':'Production line';$('fS').textContent=RP?`${dur(t-RP.t0)} de ${dur(RP.t1-RP.t0)}`:list.length?`${n} ${n===1?'active agent':'active agents'} em ${pr} ${pr===1?'project':'projects'}`:'Nothing running. Type /factory in Claude Code to start.';
+  $('fT').textContent=RP?'Replaying a run':'Production line';$('fS').textContent=RP?`${dur(t-RP.t0)} of ${dur(RP.t1-RP.t0)}`:list.length?`${n} ${n===1?'active agent':'active agents'} in ${pr} ${pr===1?'project':'projects'}`:'Nothing running. Type /factory in Claude Code to start.';
 }
 let STEP=null,stepSig='';
 function openStep(key,stage,agent){
@@ -219,7 +219,7 @@ function evals(){
   if(!E.length){$('evals').innerHTML='<h2>Regression evals</h2><p class="mute">They have not run yet. Type /factory evals to see whether the factory still passes the reference tasks.</p>';return}
   const now=of(cur),old=prev?of(prev):[],names=[...new Set(E.flatMap(e=>e.trials.map(t=>t.task)))].sort(),score=(x,n)=>{const t=x.filter(y=>y.task===n);return t.length?[t.filter(y=>y.pass).length,t.length]:null};
   const fa=now.filter(t=>t.status==='passed'&&!t.pass).length,ap=now.filter(t=>t.status==='passed').length;
-  $('evals').innerHTML=`<h2>Regression evals</h2><p class="mute">Factory version ${esc(cur)} · ${now.filter(t=>t.pass).length} of ${now.length} trials correct · ${fa} de ${ap} approvals were false</p>${cur!==S.loopVersion?'<p class="i warn" style="margin-top:8px">The factory has changed since these evals. Type /factory evals to run them again.</p>':''}
+  $('evals').innerHTML=`<h2>Regression evals</h2><p class="mute">Factory version ${esc(cur)} · ${now.filter(t=>t.pass).length} of ${now.length} trials correct · ${fa} of ${ap} approvals were false</p>${cur!==S.loopVersion?'<p class="i warn" style="margin-top:8px">The factory has changed since these evals. Type /factory evals to run them again.</p>':''}
   <div class="scroll"><table><tr><th>Task</th><th>Suite</th><th>Result</th><th class="n">Now</th><th class="n">Previous version</th></tr>${names.map(n=>{const a=score(now,n),b=score(old,n),bad=now.filter(t=>t.task===n&&!t.pass).flatMap(t=>t.checks.filter(c=>!c.ok).map(c=>`${t.id}: ${c.name}`)),suite=now.find(t=>t.task===n)?.suite,worse=a&&b&&a[0]/a[1]<b[0]/b[1];
     return`<tr><td>${esc(n)}${bad.length?`<details><summary class="mute">What failed</summary>${bad.map(x=>`<p class="mute">${esc(x)}</p>`).join('')}</details>`:''}</td><td>${suite==='regression'?'regression':suite?'capability':'–'}</td><td><span class="i ${!a?'idle':worse?'bad':a[0]===a[1]?'good':'warn'}">${!a?'did not run':worse?'got worse':a[0]===a[1]?'always correct':a[0]?'inconsistent':'always fails'}</span></td><td class="n">${a?a.join('/'):'–'}</td><td class="n">${b?b.join('/'):'–'}</td></tr>`}).join('')}</table></div>`;
 }
