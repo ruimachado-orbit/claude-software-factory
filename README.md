@@ -86,7 +86,7 @@ claude plugin marketplace add ruimachado-orbit/claude-software-factory
 claude plugin install factory@claude-software-factory
 ```
 
-After the repository is public, those commands fetch this repo. Until then, add a local clone:
+Those commands fetch this repository. To install from a local clone instead:
 
 ```bash
 claude plugin marketplace add ./
@@ -137,6 +137,53 @@ Runtime data lives in `~/.claude/factory` (or `$FACTORY_HOME`): run records, a l
 
 `skills/factory/cloud/index.html` is the shared dashboard page for a Claude artifact you own. Rebuild it with `python3 skills/factory/cockpit.py --cloud` after changing `cockpit.html`.
 
+### Observability: logs, traces and costs
+
+The local cockpit is the observability view. It reads Claude Code transcripts and Factory's own files. It does not start, stop, or steer an agent.
+
+![Cockpit overview of fictional demo runs, phases, lead time and cost](docs/images/cockpit-overview.png)
+
+What it shows:
+
+- **Runs.** Each factory launch found in a Claude project transcript, joined to the run record from `metrics.py start` when the working directory and start time match. The table lists title, start, state, lead time, rounds, agent count, lesson count, and cost.
+- **Phases and lead time.** The production line places agents in Spec, Plan, Implement, Validate, Fix, and Delivery. Lead time is the time from the end of the Spec agent to delivery, and only when the workflow state is `passed`.
+- **Per-agent cost.** For each agent transcript, the cockpit sums input, cache-write, cache-read, and output tokens and prices known Claude model families from the table in `cockpit.py` (`pricesAsOf`). If a model name is not in that table, the run is marked unpriced and the cost cell ends with `+`.
+- **Step trace.** Opening a phase loads `/api/step/<workflow-run-id>/<agent-id>`. The log is the agent's own text plus tool calls: the command, file path, pattern, URL, or query, the tool output, whether the tool failed, and start and end times. Only the last 300 steps are returned; earlier steps are counted, not shown. The structured result the agent returned is shown beside the log.
+- **Criteria and defects.** Spec criteria and validator verdicts by round, plus defects the validators reported.
+- **Verdicts.** Accept or reject a delivery. A rejection can include a category and a one-line reason. That verdict is the only cockpit write.
+- **Lessons and the memory graph.** Lessons from `$FACTORY_HOME/memory/lessons.json`, their topics, the projects they were used in or learned in, Claude notes under the project memory folder, and `specs/memory.md` when that file exists.
+- **Evals, mutation, cross-model review, and the lander queue.** Graded eval batches, A/B results, mutation scores and cross-model records from `specs/**/quality.json`, and the lander queue.
+
+![Agent step trace for a fictional implementer, with a command and its output](docs/images/cockpit-step-trace.png)
+
+![Memory graph of fictional lessons, topics, projects and notes](docs/images/cockpit-memory-graph.png)
+
+![Regression evals for the fictional demo batch](docs/images/cockpit-evals.png)
+
+Where the data lives:
+
+| Source | Path |
+|---|---|
+| Session transcripts and workflow launches | `$CLAUDE_CONFIG_DIR/projects/*/*.jsonl` (default `~/.claude`) |
+| Per-agent transcripts and the workflow journal | `$CLAUDE_CONFIG_DIR/projects/*/<session>/subagents/workflows/<run-id>/` |
+| Final workflow result and timings | `$CLAUDE_CONFIG_DIR/projects/*/<session>/workflows/<run-id>.json` |
+| Run records, verdicts, memory snapshot, evals, lander queue, cockpit token | `$FACTORY_HOME` (default `~/.claude/factory`) |
+| Claude notes | `$CLAUDE_CONFIG_DIR/projects/*/memory/*.md` |
+
+HTTP endpoints, all on `127.0.0.1` only:
+
+| Endpoint | Auth | What it does |
+|---|---|---|
+| `GET /` | none | Serves `cockpit.html` |
+| `GET /ping` | none | Returns `"factory-cockpit"` so the starter can see the server is up |
+| `GET /api/state` | `X-Token` | Current runs, evals, memory graph, and the version-1.4 extras |
+| `GET /api/step/<run-id>/<agent-id>` | `X-Token` | Last 300 steps and the agent result |
+| `POST /api/verdict` | `X-Token` | Stores or clears a delivery verdict |
+
+The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. Requests also have to use host `127.0.0.1` or `localhost`. The cockpit never controls an agent.
+
+The screenshots above use a fictional dataset (`demo-invoice-parser`, `demo-ledger-export`). Regenerate it with `docs/demo/generate.py` after setting `CLAUDE_CONFIG_DIR` and `FACTORY_HOME` to empty directories.
+
 ### Evals
 
 `/factory evals` runs a fixed task set. `python3 skills/factory/evals/evals.py check` proves the graders without launching agents. Each trial is a full factory run and uses model budget. `--ab` compares two factory versions on the same tasks with blind labels; the new version stays only if it wins.
@@ -178,6 +225,8 @@ skills/factory/crossreview.py
 skills/factory/mutate.py
 skills/factory/lander.py
 skills/factory/evals/
+docs/images/
+docs/demo/generate.py
 ```
 
 ## License
