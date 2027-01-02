@@ -1,7 +1,7 @@
 ---
 name: factory
 description: Autonomous spec-driven production loop. Opus writes the spec, plans and reviews, Sonnet implements and validates, and the loop repeats until every acceptance criterion passes, for code, documents, research, data or any other deliverable.
-argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land] | signals | constitution init"
+argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land] | signals [routine] | constitution init"
 disable-model-invocation: true
 ---
 
@@ -17,10 +17,12 @@ If the request is `cockpit`, first refresh the memory it shows if a memory artif
 
 If the request starts with `signals`, run the signals helper instead of the production loop:
 - bare `signals` / `signals run` → `python3 ${CLAUDE_SKILL_DIR}/signals.py run --workdir "<project root>"` (optional `--source web|test|all`, `--dry-run`)
+- `signals <routine-name>` → `python3 ${CLAUDE_SKILL_DIR}/signals.py run --workdir "<project root>" --routine <routine-name>` (optional `--dry-run` / `--source`)
+- `signals routines list|validate|run <name>` → the matching `signals.py routines …` subcommand
 - `signals validate-config` → `signals.py validate-config --workdir ...`
-- `signals list` → recent signal runs (with token/cost when recorded)
+- `signals list` → recent signal runs (with real token/cost when recorded)
 - `signals dismiss --id <card-id> --reason "..."` → remember the dismissal fingerprint
-Print the JSON result, remind the user that proposed cards land in the Planning board **Signals** column and never auto-start, and stop.
+Print the JSON result, remind the user that proposed cards land in the Planning board **Signals** column, show routine/hop evidence there, and never auto-start, and stop.
 
 If the request starts with `constitution`, run the constitution helper:
 - `constitution init` → `python3 ${CLAUDE_SKILL_DIR}/constitution.py init --workdir "<project root>"` (optional `--draft` to seed notes from README, `--force` to replace)

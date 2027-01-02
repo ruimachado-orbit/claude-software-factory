@@ -1,5 +1,5 @@
-"""Signals config, autonomy filtering, dedupe, and never-auto-start invariants."""
-import os, pathlib, shutil, sys, tempfile, unittest
+"""Signals routines, migration, hops, duration, autonomy, usage, never-auto-start."""
+import json, os, pathlib, shutil, sys, tempfile, time, unittest
 from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -62,13 +62,20 @@ class SignalsConfig(unittest.TestCase):
         shutil.rmtree(self.work, ignore_errors=True)
 
     def test_validate_default_and_example(self):
-        self.assertEqual(signals.validate_config(signals.DEFAULT_CONFIG), [])
+        self.assertEqual(signals.validate_config(signals.migrate_config({})), [])
         example = const.parse_simple_yaml(signals.example_config_text())
         self.assertIsInstance(example, dict)
-        self.assertEqual(signals.validate_config(signals._deep_merge(signals.DEFAULT_CONFIG, example)), [])
+        cfg = signals.migrate_config(example)
+        self.assertEqual(signals.validate_config(cfg), [])
+        self.assertIn("github-top-vs-us", cfg["routines"])
+
+    def test_legacy_2_1_migrates_to_default_routine(self):
         cfg_path = self.work / ".factory" / "signals.yaml"
         cfg_path.write_text("""
 enabled: true
+schedule:
+  cron: "0 9 * * 1"
+  cockpit_interval_seconds: 86400
 web:
   enabled: true
   max_rounds: 1
@@ -83,11 +90,24 @@ test:
         loaded = signals.load_config(self.work)
         self.assertTrue(loaded["exists"])
         self.assertEqual(loaded["errors"], [])
+        self.assertEqual(loaded["config"]["_migratedFrom"], "2.1-flat")
+        self.assertIn("default", loaded["config"]["routines"])
+        r = loaded["config"]["routines"]["default"]
+        self.assertEqual(r["seeds"]["keywords"], ["agents"])
+        self.assertEqual(r["cadence"]["interval_seconds"], 86400)
 
     def test_hard_caps(self):
-        cfg = signals._deep_merge(signals.DEFAULT_CONFIG, {"web": {"max_rounds": 99}})
+        cfg = signals.migrate_config({"routines": {"x": {"max_rounds": 99}}})
         errs = signals.validate_config(cfg)
         self.assertTrue(any("max_rounds" in e for e in errs))
+
+    def test_routines_cli_list_validate(self):
+        (self.work / ".factory" / "signals.yaml").write_text(signals.example_config_text(), encoding="utf-8")
+        listed = signals.list_routines(self.work)
+        self.assertGreaterEqual(len(listed["routines"]), 1)
+        with mock.patch("sys.stdout", new_callable=lambda: __import__("io").StringIO()):
+            self.assertEqual(signals.main(["--workdir", str(self.work), "routines", "list"]), 0)
+            self.assertEqual(signals.main(["--workdir", str(self.work), "routines", "validate"]), 0)
 
 
 class AutonomyAndDedupe(unittest.TestCase):
@@ -106,6 +126,11 @@ class AutonomyAndDedupe(unittest.TestCase):
         self.assertEqual([c["type"] for c in kept2], ["fix", "feature"])
         kept3, _ = signals.filter_by_autonomy(cands, 3)
         self.assertEqual(len(kept3), 3)
+
+    def test_routine_autonomy_capped_by_constitution(self):
+        self.assertEqual(signals.effective_autonomy(2, {"max_autonomy": 3}), 2)
+        self.assertEqual(signals.effective_autonomy(3, {"max_autonomy": 1}), 1)
+        self.assertEqual(signals.effective_autonomy(2, {"max_autonomy": None}), 2)
 
     def test_dedupe_fingerprint(self):
         a = signals.fingerprint("Title", "Summary", ["http://a"])
@@ -126,6 +151,57 @@ class AutonomyAndDedupe(unittest.TestCase):
         self.assertFalse(signals.url_allowed("https://github.com/x", [], ["github.com"]))
 
 
+class DivergenceAndBudget(unittest.TestCase):
+    def test_enforce_divergence_hops(self):
+        pages = [
+            {"url": "https://github.com/a", "title": "a", "hop": 0, "hopPath": ["seed:a"]},
+            {"url": "https://github.com/b", "title": "b", "hop": 1, "hopPath": ["seed:a", "link:b"]},
+            {"url": "https://github.com/c", "title": "c", "hop": 2, "hopPath": ["seed:a", "related:c"]},
+            {"url": "https://github.com/d", "title": "d", "hop": 3, "hopPath": ["seed:a", "open:d"]},
+            {"url": "https://evil.example/x", "title": "x", "hop": 0, "hopPath": ["seed:x"]},
+        ]
+        kept0, dropped0 = signals.enforce_divergence(pages, 0, ["github.com"], [])
+        self.assertEqual([p["url"] for p in kept0], ["https://github.com/a"])
+        self.assertTrue(any("hop_1" in (d.get("reason") or "") for d in dropped0))
+        kept1, _ = signals.enforce_divergence(pages, 1, ["github.com"], [])
+        self.assertEqual([p["hop"] for p in kept1], [0, 1])
+        kept3, dropped3 = signals.enforce_divergence(pages, 3, ["github.com"], [])
+        self.assertEqual([p["hop"] for p in kept3], [0, 1, 2, 3])
+        self.assertTrue(any(d.get("reason") == "domain_blocked" for d in dropped3))
+
+    def test_hop3_requires_allowlist(self):
+        pages = [{"url": "https://github.com/x", "hop": 3, "hopPath": ["open"]}]
+        kept, dropped = signals.enforce_divergence(pages, 3, [], [])
+        self.assertEqual(kept, [])
+        self.assertTrue(any(d.get("reason") == "hop3_requires_domain_allowlist" for d in dropped))
+
+    def test_budget_clock_duration_and_tokens(self):
+        clock = signals.BudgetClock(max_duration_seconds=30, token_budget=100, usd_budget=0.05)
+        self.assertIsNone(clock.check())
+        clock.add_usage(50, 0.01)
+        self.assertIsNone(clock.check())
+        clock.add_usage(60, None)
+        self.assertEqual(clock.check(), "token_budget")
+        clock2 = signals.BudgetClock(30, 10000, 0.01)
+        clock2.add_usage(1, 0.02)
+        self.assertEqual(clock2.check(), "usd_budget")
+        clock3 = signals.BudgetClock(30, None, None)
+        clock3.deadline = time.monotonic() - 1
+        self.assertEqual(clock3.check(), "max_duration")
+
+    def test_parse_claude_usage(self):
+        raw = json.dumps({
+            "type": "result",
+            "result": '{"pages":[]}',
+            "usage": {"input_tokens": 100, "output_tokens": 20},
+            "total_cost_usd": 0.004,
+        })
+        parsed = board.parse_claude_json_result(raw)
+        self.assertEqual(parsed["tokens"], 120)
+        self.assertEqual(parsed["cost"], 0.004)
+        self.assertIn("pages", parsed["text"])
+
+
 class SignalsBoardInvariants(unittest.TestCase):
     def setUp(self):
         shutil.rmtree(TMP, ignore_errors=True)
@@ -138,6 +214,7 @@ class SignalsBoardInvariants(unittest.TestCase):
         signals.SIGNALS_HOME = board.HOME / "signals"
         signals.DISMISSED = signals.SIGNALS_HOME / "dismissed.json"
         signals.RUN_LOGS = signals.SIGNALS_HOME / "runs"
+        signals.ROUTINES_STATE = signals.SIGNALS_HOME / "routines-state.json"
         self.work = board.HOME / "project"
         self.work.mkdir()
         (self.work / ".factory").mkdir()
@@ -159,12 +236,15 @@ class SignalsBoardInvariants(unittest.TestCase):
             "type": "improvement",
             "source": "web",
             "constitutionArticles": ["2.4", "1.1"],
-        }, self.work)
+            "hop": 1,
+            "hopPath": ["seed:trending", "link:readme"],
+        }, self.work, routine_name="github-top-vs-us")
         self.assertEqual(card["column"], "signals")
         self.assertTrue(card["approveSpec"])
         self.assertTrue(card["fromSignal"])
+        self.assertEqual(card["routine"], "github-top-vs-us")
+        self.assertEqual(card["hop"], 1)
         self.assertIn("auto-discovered", card["tags"])
-        self.assertIn("web", card["tags"])
 
     def test_signals_never_auto_start(self):
         card = signals.propose_signal_card({
@@ -178,19 +258,49 @@ class SignalsBoardInvariants(unittest.TestCase):
         }, self.work)
         with self.assertRaises(RuntimeError):
             board.move_card(card["id"], "development", {})
-        # Promote then start would require a spec file — promote alone must not start a run.
         promoted = signals.promote_signal_to_todo(card["id"])
         self.assertEqual(promoted["column"], "todo")
         self.assertTrue(promoted["approveSpec"])
         with mock.patch.object(board, "find_claude", return_value="/usr/bin/claude"), \
              mock.patch("board.subprocess.Popen") as popen:
             with self.assertRaises(RuntimeError):
-                # No specPath yet on a raw signal promote — start must refuse.
                 board.start_factory_run(promoted)
             self.assertFalse(popen.called)
 
+    def test_routines_never_auto_start_factory_runs(self):
+        """A routine run may propose Signals cards only — never launch Claude /factory."""
+        pages = [{"url": "https://github.com/example/x", "title": "Retry helpers", "snippet": "library",
+                  "hop": 0, "hopPath": ["seed:keyword:demo"]}]
+
+        def fetcher(queries, cfg, workdir):
+            return {"pages": pages, "tokens": 1200, "cost": 0.02, "error": None}
+
+        def judge(pages, constitution, workdir):
+            return [{
+                "title": "Adopt retry helper",
+                "summary": "Useful for flaky IO. Article 2.4 Article 1.1",
+                "evidence": ["https://github.com/example/x"],
+                "confidence": 0.8,
+                "type": "improvement",
+                "source": "web",
+                "constitutionArticles": ["2.4", "1.1"],
+                "hop": 0,
+                "hopPath": ["seed:keyword:demo"],
+            }]
+
+        with mock.patch("board.subprocess.Popen") as popen:
+            out = signals.run_signals(self.work, source="web", fetcher=fetcher, judge_fn=judge)
+            self.assertTrue(out["ok"])
+            self.assertEqual(len(out["proposed"]), 1)
+            card = board.get_card(out["proposed"][0])
+            self.assertEqual(card["column"], "signals")
+            self.assertIsNone(card.get("runKey"))
+            self.assertFalse(popen.called)
+            self.assertEqual(out["run"]["tokens"], 1200)
+            self.assertEqual(out["run"]["cost"], 0.02)
+
     def test_run_signals_dry_run_and_dedupe(self):
-        pages = [{"url": "https://github.com/example/x", "title": "Retry helpers", "snippet": "library"}]
+        pages = [{"url": "https://github.com/example/x", "title": "Retry helpers", "snippet": "library", "hop": 0}]
 
         def fetcher(queries, cfg, workdir):
             return {"pages": pages, "tokens": 10, "cost": 0.01, "error": None}
@@ -216,6 +326,95 @@ class SignalsBoardInvariants(unittest.TestCase):
         out3 = signals.run_signals(self.work, source="web", dry_run=False, fetcher=fetcher, judge_fn=judge)
         self.assertEqual(len(out3["proposed"]), 0)
         self.assertTrue(any(d.get("reason") == "duplicate" for d in out3["dropped"]))
+
+    def test_duration_stop_keeps_partial_results(self):
+        (self.work / ".factory" / "signals.yaml").write_text("""
+enabled: true
+routines:
+  quick:
+    enabled: true
+    max_duration_seconds: 30
+    token_budget: 50000
+    divergence: 0
+    max_rounds: 2
+    max_queries_per_round: 4
+    max_pages_per_round: 10
+    seeds:
+      keywords: [a, b]
+    web_enabled: true
+    test:
+      enabled: false
+""", encoding="utf-8")
+
+        calls = {"n": 0}
+
+        def fetcher(queries, routine, workdir, clock=None):
+            calls["n"] += 1
+            if clock:
+                clock.deadline = time.monotonic() - 1  # force duration stop after first fetch
+            return {
+                "pages": [{"url": f"https://github.com/example/{calls['n']}", "title": "t", "snippet": "s", "hop": 0,
+                           "hopPath": ["seed:keyword"]}],
+                "tokens": 5, "cost": 0.001, "error": None,
+            }
+
+        def judge(pages, constitution, workdir):
+            return [{
+                "title": "Partial keep",
+                "summary": "From first page. Article 2.4",
+                "evidence": [pages[0]["url"]],
+                "type": "improvement",
+                "source": "web",
+                "constitutionArticles": ["2.4"],
+                "hop": 0,
+                "hopPath": pages[0].get("hopPath"),
+            }]
+
+        out = signals.run_signals(self.work, source="web", routine_name="quick", fetcher=fetcher, judge_fn=judge)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["stopReason"], "max_duration")
+        self.assertEqual(calls["n"], 1)
+        self.assertEqual(len(out["proposed"]), 1)
+
+    def test_hop_enforced_on_candidates(self):
+        (self.work / ".factory" / "signals.yaml").write_text("""
+enabled: true
+routines:
+  seed-only:
+    enabled: true
+    divergence: 0
+    domain_allowlist: [github.com]
+    seeds:
+      keywords: [demo]
+    web_enabled: true
+    test:
+      enabled: false
+""", encoding="utf-8")
+
+        def fetcher(queries, routine, workdir, clock=None):
+            return {"pages": [
+                {"url": "https://github.com/ok", "title": "ok", "hop": 0, "hopPath": ["seed"]},
+                {"url": "https://github.com/far", "title": "far", "hop": 2, "hopPath": ["seed", "a", "b"]},
+            ], "tokens": 1, "cost": None, "error": None}
+
+        def judge(pages, constitution, workdir):
+            # Judge should only see hop-0 pages after enforce_divergence.
+            self.assertTrue(all(int(p.get("hop") or 0) <= 0 for p in pages))
+            return [{
+                "title": "Seed signal",
+                "summary": "Article 2.4",
+                "evidence": ["https://github.com/ok"],
+                "type": "improvement",
+                "source": "web",
+                "constitutionArticles": ["2.4"],
+                "hop": 0,
+                "hopPath": ["seed"],
+            }]
+
+        out = signals.run_signals(self.work, source="web", routine_name="seed-only", fetcher=fetcher, judge_fn=judge)
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["run"]["hopsReached"], 0)
+        self.assertTrue(any("hop_2" in (d.get("reason") or "") for d in out["dropped"]))
 
     def test_dismiss_remembered(self):
         card = signals.propose_signal_card({
@@ -247,7 +446,7 @@ class SignalsBoardInvariants(unittest.TestCase):
         (self.work / ".factory" / "constitution.md").write_text(text, encoding="utf-8")
 
         def fetcher(queries, cfg, workdir):
-            return {"pages": [{"url": "https://github.com/x", "title": "t", "snippet": "s"}], "tokens": 0, "error": None}
+            return {"pages": [{"url": "https://github.com/x", "title": "t", "snippet": "s", "hop": 0}], "tokens": 0, "error": None}
 
         def judge(pages, constitution, workdir):
             return [{
@@ -262,6 +461,22 @@ class SignalsBoardInvariants(unittest.TestCase):
         out = signals.run_signals(self.work, source="web", fetcher=fetcher, judge_fn=judge)
         self.assertEqual(out["run"]["mode"], "observe")
         self.assertEqual(len(board.list_cards()), 0)
+
+    def test_paused_routine_skips(self):
+        (self.work / ".factory" / "signals.yaml").write_text("""
+enabled: true
+routines:
+  paused-one:
+    enabled: true
+    paused: true
+    seeds:
+      keywords: [x]
+    web_enabled: true
+    test:
+      enabled: false
+""", encoding="utf-8")
+        out = signals.run_signals(self.work, source="web", routine_name="paused-one")
+        self.assertEqual(out.get("skipped"), "routine_paused")
 
 
 if __name__ == "__main__":

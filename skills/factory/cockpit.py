@@ -15,11 +15,12 @@ under FACTORY_HOME/board and can start a local Claude Code `/factory` run when a
 moves to Development. While the cockpit is running it can tick due `/factory signals`
 schedules for projects that have `.factory/signals.yaml`.
 """
-import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
+import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.parse, urllib.request
 from datetime import datetime
 import ontology
 
 import board
+import constitution as const_mod
 import signals as signals_mod
 
 CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
@@ -291,6 +292,28 @@ def state():
         loop = hashlib.sha256(PAGE.with_name("factory.js").read_bytes()).hexdigest()[:8]
         planning = board.board_state(out)
         planning["signalRuns"] = signals_mod.list_signal_runs(15)
+        # Prefer a card workdir that already has signals config; else any card; else cwd.
+        try:
+            cards = planning.get("cards") or []
+            candidates = []
+            for c in cards:
+                w = c.get("workdir")
+                if not w:
+                    continue
+                # Prefer signal-originated cards, then those with a config file.
+                score = 0
+                if c.get("fromSignal") or c.get("column") == "signals":
+                    score += 2
+                if signals_mod.config_path(w).is_file():
+                    score += 3
+                candidates.append((score, w))
+            candidates.sort(key=lambda x: -x[0])
+            wd = candidates[0][1] if candidates else os.getcwd()
+            planning["signalRoutines"] = signals_mod.list_routines(wd)
+            planning["signalsWorkdir"] = wd
+        except Exception:  # noqa: BLE001
+            planning["signalRoutines"] = {"routines": [], "errors": []}
+            planning["signalsWorkdir"] = os.getcwd()
         return {"now": now, "pricesAsOf": PRICES_AS_OF, "runs": out, "evals": evals, "loopVersion": loop,
                 "memory": memory(out), "build": build(), "plus": extras(out), "board": planning}
 
@@ -662,6 +685,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(404)
         if path == "/api/signals/runs":
             return self.reply(200, json.dumps(signals_mod.list_signal_runs(30), ensure_ascii=False).encode())
+        if path == "/api/signals/routines":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            wd = (qs.get("workdir") or [os.getcwd()])[0]
+            include_yaml = (qs.get("yaml") or ["0"])[0] in ("1", "true", "yes")
+            return self.reply(200, json.dumps(
+                signals_mod.list_routines(wd, include_yaml=include_yaml), ensure_ascii=False,
+            ).encode())
         return self.reply(404)
 
     def do_POST(self):
@@ -729,7 +759,7 @@ def board_post(path, body):
 
 
 def signals_post(path, body):
-    """Signal dismiss / promote / turn-into-spec / run / schedule tick."""
+    """Signal dismiss / promote / turn-into-spec / run / schedule tick / routines."""
     m = re.fullmatch(r"/api/signals/(card-[\w-]+)/dismiss", path)
     if m:
         return signals_mod.dismiss_signal(m.group(1), body.get("reason") or "")
@@ -742,7 +772,10 @@ def signals_post(path, body):
     if path == "/api/signals/run":
         workdir = body.get("workdir") or os.getcwd()
         return signals_mod.run_signals(
-            workdir, source=body.get("source") or "all", dry_run=bool(body.get("dryRun")),
+            workdir,
+            source=body.get("source") or "all",
+            dry_run=bool(body.get("dryRun")),
+            routine_name=body.get("routine") or body.get("routineName"),
         )
     if path == "/api/signals/tick":
         workdirs = body.get("workdirs") or []
@@ -750,6 +783,48 @@ def signals_post(path, body):
             # Default: unique workdirs from signal/todo cards plus cwd.
             workdirs = sorted({c.get("workdir") for c in board.list_cards() if c.get("workdir")} | {os.getcwd()})
         return {"results": signals_mod.cockpit_scheduler_tick(workdirs)}
+    if path == "/api/signals/routines/validate":
+        workdir = body.get("workdir") or os.getcwd()
+        loaded = signals_mod.load_config(workdir)
+        name = body.get("name") or body.get("routine")
+        if name:
+            routines = loaded["config"].get("routines") or {}
+            if name not in routines:
+                raise ValueError(f"routine not found: {name}")
+            err = signals_mod.validate_routine(name, routines[name])
+        else:
+            err = loaded.get("errors") or signals_mod.validate_config(loaded["config"])
+        return {"errors": err, "migratedFrom": loaded["config"].get("_migratedFrom"),
+                "routines": list((loaded["config"].get("routines") or {}).keys())}
+    if path == "/api/signals/routines/save":
+        workdir = body.get("workdir") or os.getcwd()
+        if body.get("yaml"):
+            data = const_mod.parse_simple_yaml(body["yaml"])
+            if not isinstance(data, dict):
+                raise ValueError("yaml must be a mapping")
+            cfg = signals_mod.migrate_config(data)
+            return signals_mod.save_config(workdir, cfg)
+        name = body.get("name")
+        if not name:
+            raise ValueError("name or yaml required")
+        return signals_mod.upsert_routine(workdir, name, body.get("routine") or body)
+    m = re.fullmatch(r"/api/signals/routines/([\w.-]+)/pause", path)
+    if m:
+        workdir = body.get("workdir") or os.getcwd()
+        return signals_mod.set_routine_paused(workdir, m.group(1), True)
+    m = re.fullmatch(r"/api/signals/routines/([\w.-]+)/resume", path)
+    if m:
+        workdir = body.get("workdir") or os.getcwd()
+        return signals_mod.set_routine_paused(workdir, m.group(1), False)
+    m = re.fullmatch(r"/api/signals/routines/([\w.-]+)/run", path)
+    if m:
+        workdir = body.get("workdir") or os.getcwd()
+        return signals_mod.run_signals(
+            workdir,
+            source=body.get("source") or "all",
+            dry_run=bool(body.get("dryRun")),
+            routine_name=m.group(1),
+        )
     raise ValueError("unknown signals endpoint")
 
 

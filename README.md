@@ -21,13 +21,16 @@ When the workflow ends, the main agent opens the deliverable, runs the most impo
 
 ```mermaid
 flowchart TD
-  SIG[/factory signals or cockpit scheduler/] --> COL[Collect web + test evidence]
-  COL --> DED[Dedupe vs board and dismissals]
-  DED --> JUD[Judge vs constitution + autonomy]
+  SIG[/factory signals routine or cockpit scheduler/] --> SEED[Seeds: trending, top repos, URLs, keywords…]
+  SEED --> HOP[Fetch within divergence hops 0-3]
+  HOP --> COL[Collect web + test evidence]
+  COL --> CMP[Compare vs product / constitution]
+  CMP --> DED[Dedupe vs board and dismissals]
+  DED --> JUD[Judge vs constitution + autonomy cap]
   JUD --> SC[Signals column on Planning board]
   SC --> HUM{Human decision}
   HUM -->|Dismiss| MEM[Remember fingerprint]
-  HUM -->|Promote / turn into spec| TD[To do · approve-spec forced]
+  HUM -->|Promote / Spec| TD[To do · approve-spec forced]
   HUM -->|Never auto-start| SC
   TD --> DEV[Human moves card to Development]
   DEV --> A[Main agent frames the job]
@@ -161,7 +164,7 @@ Restart Claude Code after installing. Then type `/factory` and a request.
 /factory <what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]
 /factory cockpit
 /factory cockpit stop
-/factory signals [--source web|test|all] [--dry-run]
+/factory signals [<routine>] [--source web|test|all] [--dry-run]
 /factory constitution init [--draft] [--force]
 /factory evals [--trials N] [--task ID]
 /factory evals --ab <old> <new>
@@ -250,8 +253,14 @@ HTTP endpoints, all on `127.0.0.1` only:
 | `POST /api/board/cards` | `X-Token` | Confirm a spec and add a To do card |
 | `POST /api/board/cards/<id>/move` | `X-Token` | Move a card (Development starts a run; Signals → Development is refused) |
 | `GET /api/board/cards/<id>/spec` | `X-Token` | Read a card's spec markdown |
-| `GET /api/signals/runs` | `X-Token` | Recent signal rounds (tokens/cost) |
-| `POST /api/signals/run` | `X-Token` | Run a signals round for a workdir |
+| `GET /api/signals/runs` | `X-Token` | Recent signal rounds (tokens/cost, pages, hops, duration) |
+| `GET /api/signals/routines` | `X-Token` | List routines (`?workdir=&yaml=1` for editable YAML) |
+| `POST /api/signals/run` | `X-Token` | Run a signals round (`routine` optional) |
+| `POST /api/signals/routines/validate` | `X-Token` | Validate one or all routines |
+| `POST /api/signals/routines/save` | `X-Token` | Save routines YAML or upsert one routine |
+| `POST /api/signals/routines/<name>/run` | `X-Token` | Run now (never starts a factory run) |
+| `POST /api/signals/routines/<name>/pause` | `X-Token` | Pause a routine |
+| `POST /api/signals/routines/<name>/resume` | `X-Token` | Resume a routine |
 | `POST /api/signals/tick` | `X-Token` | Due schedule tick for configured workdirs |
 | `POST /api/signals/<card>/dismiss` | `X-Token` | Dismiss a signal with a remembered reason |
 | `POST /api/signals/<card>/promote` | `X-Token` | Promote Signals → To do (`--approve-spec` forced) |
@@ -304,7 +313,13 @@ Privacy: shared documents carry only generalised lessons, metrics, counts, enums
 
 Open `/factory cockpit`, then choose **Planning board**.
 
-![Planning board with Signals column, ideas chat and kanban from fictional demo data](docs/images/cockpit-planning-board.png)
+![Planning board with Signal routines panel, compact signal cards and kanban (desktop)](docs/images/cockpit-planning-board.png)
+
+![Planning board at phone width (~390px): horizontal column scroll and collapsed Ideas](docs/images/cockpit-planning-board-390.png)
+
+![Planning board at tablet width (~1024px)](docs/images/cockpit-planning-board-1024.png)
+
+![Signal detail sheet on phone: hop path, evidence, Promote / Spec / Dismiss](docs/images/cockpit-signal-card-sheet-390.png)
 
 1. **Ideas.** Chat with the locally installed Claude Code (`claude -p`) to shape a request. Chat history is stored under `$FACTORY_HOME/board/ideas`. If Claude Code is not on `PATH`, set `FACTORY_CLAUDE_BIN`, or optionally set `ANTHROPIC_API_KEY` for ideas and draft specs only (never required for Overview).
 2. **Turn into spec.** On demand, draft a markdown spec in the same shape the Spec phase uses (requirements, acceptance criteria with content/output kinds, assumptions). Edit and confirm; the card lands in **To do**, and the file is written under the card's working directory (`specs/<slug>/spec.md`).
@@ -317,18 +332,30 @@ Limitations: starting a run needs Claude Code with the Workflow tool and the Fac
 
 Goal: the factory discovers improvement ideas in a controlled way and adds them to the backlog — you decide what becomes a run.
 
-**Config.** Copy `.factory/signals.example.yaml` to `<workdir>/.factory/signals.yaml` (full example also printed by `python3 skills/factory/signals.py example-config`). Important fields:
+**Routines (2.2).** Copy `.factory/signals.example.yaml` to `<workdir>/.factory/signals.yaml` (also printed by `python3 skills/factory/signals.py example-config`). A 2.1 flat `web` / `test` / `schedule` file still loads as a single routine named `default`. Each named routine has:
 
-- `web`: trending languages/topics, `watch_repos`, `accounts`, `competitors`, `keywords`, `domain_allowlist` / `domain_denylist`, `max_rounds`, `max_queries_per_round`, `max_pages_per_round`, `token_budget` / `usd_budget`
-- `test.functional` / `non_functional` / `behavioural`: shell commands (and optional persona journeys) whose failures become signals with log evidence
-- `schedule.cron` and `schedule.cockpit_interval_seconds`
+| Parameter | Meaning |
+|---|---|
+| `seeds` | Starting points: `github_trending`, `github_top_repos` (languages/topics/`min_stars`/`window`), `watch_repos`, `accounts`, `competitors`, `urls`, `keywords` |
+| `comparison` | Default `target: self` (this project's README/constitution). Optionally another `repo` / `description` so signals are framed as *what they have that we lack* |
+| `divergence` | `0` seeds only; `1` follow links out of seeds; `2` related repos/people/products; `3` open exploration (domain allowlist required). Every fetched item carries a hop counter and `hopPath` evidence |
+| `max_duration_seconds` | Hard wall-clock stop (partial results kept) |
+| `token_budget` / `usd_budget` | Enforced from real Claude Code `--output-format json` usage / `total_cost_usd` |
+| `max_rounds` / `max_queries_per_round` / `max_pages_per_round` | Hard caps (also overlaid by constitution `web` limits when stricter) |
+| `max_autonomy` | Max signal types this routine may propose; further capped by constitution `autonomy_level` |
+| `cadence` | `cron` (documentation) + `interval_seconds` for the cockpit scheduler |
+| `enabled` / `paused` | Pause/resume without deleting the routine |
+| `domain_allowlist` / `domain_denylist` | Host policy for web fetches |
+| `web_enabled` / `test.*` | Per-routine sources |
+
+Complete example (GitHub top repos vs our product) lives in `.factory/signals.example.yaml` under `routines.github-top-vs-us`.
 
 **Two sources.**
 
-1. **Web (controlled).** Each round builds a query plan from config, fetches through local Claude Code web tools (or a pluggable fetcher in tests), dedupes against existing cards and dismissed fingerprints, judges relevance against the product constitution, and emits a signal only when evidence URLs exist.
-2. **Continuous product testing.** Scheduled or on-demand runs of acceptance/unit checks, non-functional checks (performance, accessibility, security, cost where tooling exists), and behavioural journeys. Failures, regressions, or drift become signals with log/report evidence.
+1. **Web (controlled).** Each routine builds a query plan from its seeds, fetches through local Claude Code web tools (or a pluggable fetcher in tests), enforces hop/divergence and domain policy, dedupes against cards and dismissals, judges gaps against the comparison target + constitution, and emits a signal only with evidence URLs.
+2. **Continuous product testing.** Functional / non-functional / behavioural commands whose failures become signals with log evidence.
 
-**Autonomy (from the constitution frontmatter).**
+**Autonomy (from the constitution frontmatter, capped by the routine).**
 
 | Level | Effect |
 |---|---|
@@ -339,22 +366,26 @@ Goal: the factory discovers improvement ideas in a controlled way and adds them 
 
 `signals_per_week` caps how many auto-discovered cards may be proposed in seven days. Anything above the level or cap is dropped (reason recorded in the run log).
 
-**Board workflow.** Signals land in the **Signals** column tagged `auto-discovered` plus `web` or `test` and a type. You can **Dismiss** (reason remembered), **Turn into spec**, or **Promote to To do**. From there a human still has to move the card to Development. Auto-discovered cards always run with `--approve-spec`.
+**Board workflow.** The Planning board has a **Signal routines** panel (list, validate, edit YAML, Run now, Pause/Resume, run history with duration/pages/hops/tokens/cost/drops). Signal cards are compact on narrow screens: title, tags, one-line summary; tap opens a detail sheet with evidence and hop path. Use **Promote** or **Spec** (obvious icon+label row) to convert a signal into a To do card — never auto-starts a run. Auto-discovered cards always force `--approve-spec`.
 
 **Scheduling.**
 
 ```bash
-# cron — Monday 09:00 local
-0 9 * * 1 cd /path/to/project && python3 /path/to/skills/factory/signals.py run --workdir .
+# cron — Monday 09:00 local, one routine
+0 9 * * 1 cd /path/to/project && python3 /path/to/skills/factory/signals.py routines run github-top-vs-us --workdir .
 
-# launchd — similar: ProgramArguments invoke signals.py run --workdir …
+# launchd — similar: ProgramArguments invoke signals.py routines run …
 ```
 
-While `/factory cockpit` is running, a background tick calls due projects every minute when `cockpit_interval_seconds` has elapsed. Recent signal runs (tokens/cost) show on the Planning board header and via `signals.py list` / `GET /api/signals/runs`.
+While `/factory cockpit` is running, a background tick runs due **routines** when each routine's `cadence.interval_seconds` has elapsed. Recent runs show tokens/cost from Claude Code JSON usage.
 
 ```
 /factory signals
+/factory signals github-top-vs-us
 /factory signals --source test --dry-run
+python3 skills/factory/signals.py routines list --workdir .
+python3 skills/factory/signals.py routines validate --workdir .
+python3 skills/factory/signals.py routines run github-top-vs-us --dry-run --workdir .
 python3 skills/factory/signals.py validate-config --workdir .
 ```
 
@@ -439,6 +470,7 @@ skills/factory/lander.py
 skills/factory/evals/
 docs/images/
 docs/releases/v2.1.0.md
+docs/releases/v2.2.0.md
 docs/demo/generate.py
 tests/
 ```

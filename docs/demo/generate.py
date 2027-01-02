@@ -217,19 +217,66 @@ def main():
     write(HOME / "signals" / "runs" / "sigrun-20270101-110000-demo.json", json.dumps({
         "id": "sigrun-20270101-110000-demo", "workdir": str(PROJECTS["demo-invoice-parser"]),
         "startedAt": int(started - 3600), "finishedAt": int(started - 3500), "source": "all",
-        "autonomyLevel": 2, "weeklyCap": 12, "tokens": 4200, "cost": 0.08, "mode": "propose",
-        "proposed": [card_signal], "dropped": [{"fingerprint": "abc", "title": "Noise", "reason": "duplicate"}],
+        "routine": "github-top-vs-us", "autonomyLevel": 2, "weeklyCap": 12,
+        "tokens": 18420, "cost": 0.086, "mode": "propose",
+        "pagesFetched": 9, "hopsReached": 1, "durationSeconds": 100, "stopReason": None,
+        "proposed": [card_signal], "dropped": [
+            {"fingerprint": "abc", "title": "Noise", "reason": "duplicate"},
+            {"fingerprint": "def", "title": "Unrelated star-gazing", "reason": "hop_2_above_divergence_1"},
+        ],
         "candidateCount": 3, "keptCount": 1,
     }, indent=1))
+    write(HOME / "signals" / "routines-state.json", json.dumps({
+        "routines": {"github-top-vs-us": {"lastRunAt": int(started - 3600), "lastRunId": "sigrun-20270101-110000-demo"}},
+    }, indent=1))
+    write(PROJECTS["demo-invoice-parser"] / ".factory" / "signals.yaml", """enabled: true
+routines:
+  github-top-vs-us:
+    enabled: true
+    paused: false
+    cadence:
+      cron: "0 9 * * 1"
+      interval_seconds: 86400
+    seeds:
+      github_trending:
+        languages: [python]
+        topics: [cli]
+      github_top_repos:
+        languages: [python]
+        topics: [developer-tools]
+        min_stars: 5000
+        window: month
+      watch_repos: []
+      accounts: []
+      competitors: []
+      urls: []
+      keywords: [retry, invoice]
+    comparison:
+      target: self
+    divergence: 1
+    max_duration_seconds: 1200
+    token_budget: 50000
+    web_enabled: true
+    test:
+      enabled: false
+      functional: []
+      non_functional: []
+      behavioural: []
+""")
     write(board / "cards" / f"{card_signal}.json", json.dumps({
         "id": card_signal, "title": "Retry on flaky network IO", "column": "signals", "ideaId": None,
         "specPath": None, "workdir": str(PROJECTS["demo-invoice-parser"]), "goal": "Retry on flaky network IO",
         "rounds": 4, "approveSpec": True, "stopOnRecurring": True, "runKey": None, "runPid": None,
         "startingAt": None, "createdAt": int(started - 3400), "updatedAt": int(started - 3400),
         "tags": ["auto-discovered", "web", "improvement"], "fromSignal": True, "signalSource": "web",
-        "signalType": "improvement", "evidence": ["https://github.com/example/retry-helpers"],
-        "summary": "Trending retry helper fits the invoice CLI's flaky download path. Article 2.4 Article 1.1",
+        "signalType": "improvement", "evidence": [
+            "https://github.com/example/retry-helpers",
+            "https://github.com/example/retry-helpers/blob/main/README.md",
+        ],
+        "summary": "Top starred CLI repos ship exponential backoff; our invoice downloader fails once and stops. Article 2.4 Article 1.1",
         "confidence": 0.78, "constitutionArticles": ["2.4", "1.1"], "fingerprint": "demo-retry-fp",
+        "routine": "github-top-vs-us", "hop": 1,
+        "hopPath": ["seed:github_top:python:month", "link:https://github.com/example/retry-helpers"],
     }, indent=1))
     write(board / "ideas" / f"{idea_id}.json", json.dumps({
         "id": idea_id, "title": "Receipt normaliser CLI", "createdAt": int(started), "updatedAt": int(ended),
