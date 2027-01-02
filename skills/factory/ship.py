@@ -19,7 +19,8 @@ from __future__ import annotations
 import argparse, json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
-HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory")
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
 SHIP_HOME = HOME / "ship"
 
 try:
@@ -56,7 +57,8 @@ smoke:
       expect_body_contains: ok
   # command: "curl -fsS https://example.com/health | grep -q ok"
 rollback:
-  strategy: git_revert   # or: custom
+  # or: custom
+  strategy: git_revert
   # rollback_cmd: "./scripts/rollback.sh"
 """
 
@@ -72,10 +74,23 @@ def write_json(path, data):
     tmp.replace(path)
 
 
-def run_cmd(cmd, cwd=None, timeout=600, env=None, shell=True):
+SAFE_REF = re.compile(r"^[\w./-]+$")
+
+
+def safe_git_ref(name, kind="branch"):
+    """Reject branch/base names that are not a conservative git ref."""
+    value = (name or "").strip()
+    if not value or not SAFE_REF.fullmatch(value) or ".." in value or value.startswith(("/", ".")) or value.endswith("/"):
+        raise ValueError(f"unsafe {kind} name: {name!r}")
+    return value
+
+
+def run_cmd(cmd, cwd=None, timeout=600, env=None, shell=None):
+    if shell is None:
+        shell = isinstance(cmd, str)
     try:
         r = subprocess.run(
-            cmd if shell else cmd,
+            cmd,
             shell=shell,
             cwd=cwd,
             capture_output=True,
@@ -251,6 +266,13 @@ def create_branch_and_pr(repo, cfg, title, body, branch, base, runner, dry_run):
     if not branch:
         branch = f"{prefix}{time.strftime('%Y%m%d-%H%M%S')}"
     base = base or cfg.get("base_branch") or "main"
+    try:
+        branch = safe_git_ref(branch, "branch")
+        base = safe_git_ref(base, "base")
+        safe_git_ref(prefix.rstrip("-") or "factory/ship", "branch_prefix")
+    except ValueError as e:
+        steps.append({"step": "branch", "ok": False, "detail": str(e)})
+        return branch, None, steps
 
     if dry_run:
         steps.append({"step": "branch", "ok": True, "detail": f"dry-run would create {branch} from {base}"})
@@ -267,7 +289,7 @@ def create_branch_and_pr(repo, cfg, title, body, branch, base, runner, dry_run):
             git(repo, "checkout", branch)
     steps.append({"step": "branch", "ok": True, "detail": branch})
 
-    ok, out, _ = runner("push", f"git push -u origin {branch}", cwd=repo, timeout=120)
+    ok, out, _ = runner("push", ["git", "push", "-u", "origin", branch], cwd=repo, timeout=120)
     steps.append({"step": "push", "ok": ok, "detail": out[-500:]})
     if not ok:
         return branch, None, steps
@@ -275,10 +297,7 @@ def create_branch_and_pr(repo, cfg, title, body, branch, base, runner, dry_run):
     gh = gh_bin()
     body = body or "Shipped by Factory (--ship)."
     title = title or f"Ship {branch}"
-    cmd = (
-        f'{gh} pr create --base {base} --head {branch} --title {json.dumps(title)} '
-        f'--body {json.dumps(body)}'
-    )
+    cmd = [gh, "pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body]
     ok, out, _ = runner("gh_pr", cmd, cwd=repo, timeout=120)
     url = None
     m = re.search(r"https://\S+", out)
@@ -299,7 +318,7 @@ def wait_ci(repo, pr_url, cfg, runner, dry_run):
         return True, steps
     gh = gh_bin()
     # Prefer pr checks; fall back to watch.
-    cmd = f'{gh} pr checks --watch --fail-fast "{pr_url}"' if pr_url else f"{gh} run watch --exit-status"
+    cmd = [gh, "pr", "checks", "--watch", "--fail-fast", pr_url] if pr_url else [gh, "run", "watch", "--exit-status"]
     # Bound wall clock with our own timeout.
     ok, out, _ = runner("ci", cmd, cwd=repo, timeout=timeout)
     steps.append({"step": "ci", "ok": ok, "detail": out[-800:]})
@@ -317,7 +336,7 @@ def merge_pr(repo, pr_url, cfg, runner, dry_run):
     gh = gh_bin()
     method = (cfg.get("merge_method") or "squash").strip()
     flag = {"squash": "--squash", "merge": "--merge", "rebase": "--rebase"}.get(method, "--squash")
-    cmd = f'{gh} pr merge "{pr_url}" {flag} --delete-branch'
+    cmd = [gh, "pr", "merge", pr_url, flag, "--delete-branch"]
     ok, out, _ = runner("merge", cmd, cwd=repo, timeout=120)
     steps.append({"step": "merge", "ok": ok, "detail": out[-500:]})
     return ok, steps, ok
@@ -339,7 +358,7 @@ def deploy(repo, cfg, runner, dry_run):
     return ok, steps, deploy_id or ("ok" if ok else None)
 
 
-def rollback(repo, cfg, runner, dry_run, merged):
+def rollback(repo, cfg, runner, dry_run, merged, base=None):
     steps = []
     rb = cfg.get("rollback") or {}
     strategy = (rb.get("strategy") or "git_revert").strip()
@@ -352,12 +371,23 @@ def rollback(repo, cfg, runner, dry_run, merged):
         ok, out, _ = runner("rollback", cmd, cwd=repo, timeout=timeout)
         steps.append({"step": "rollback", "ok": ok, "detail": out[-800:]})
         return ok, steps
-    # git_revert: revert HEAD on base and redeploy
+    # git_revert: check out/pull base_branch, revert the merge there, push, redeploy.
     if merged:
-        ok, out, _ = runner("rollback", "git revert --no-edit HEAD && git push origin HEAD", cwd=repo, timeout=timeout)
-        steps.append({"step": "rollback_revert", "ok": ok, "detail": out[-500:]})
-        if not ok:
+        try:
+            base = safe_git_ref(base or cfg.get("base_branch") or "main", "base")
+        except ValueError as e:
+            steps.append({"step": "rollback_revert", "ok": False, "detail": str(e)})
             return False, steps
+        for kind_cmd in (
+            ["git", "checkout", base],
+            ["git", "pull", "--ff-only", "origin", base],
+            ["git", "revert", "--no-edit", "HEAD"],
+            ["git", "push", "origin", "HEAD"],
+        ):
+            ok, out, _ = runner("rollback", kind_cmd, cwd=repo, timeout=timeout)
+            steps.append({"step": "rollback_revert", "ok": ok, "detail": (out or "")[-500:], "cmd": kind_cmd})
+            if not ok:
+                return False, steps
     ok, out, _ = runner("rollback_deploy", (cfg.get("deploy_cmd") or "").strip(), cwd=repo, timeout=timeout)
     steps.append({"step": "rollback_redeploy", "ok": ok, "detail": out[-800:]})
     return ok, steps
@@ -483,13 +513,14 @@ def ship_run(workdir=".", dry_run=False, title="", body="", card_id="", base="",
     dep_ok, dep_steps, deploy_id = deploy(repo, cfg, runner, dry_run)
     log["steps"].extend(dep_steps)
     log["deploy_id"] = deploy_id
+    base_branch = base or cfg.get("base_branch") or "main"
     if not dep_ok:
         log["status"] = "ship_failed"
-        rb_ok, rb_steps = rollback(repo, cfg, runner, dry_run, merged)
+        rb_ok, rb_steps = rollback(repo, cfg, runner, dry_run, merged, base=base_branch)
         log["steps"].extend(rb_steps)
         log["rollback"] = {"ok": rb_ok, "reason": "deploy_failed"}
         log["status"] = "shipped_rolled_back" if rb_ok else "ship_failed"
-        if card_id:
+        if card_id and not dry_run:
             log["card"] = reopen_card(card_id, {"status": log["status"], "pr_url": pr_url, "smoke": [], "deploy_id": deploy_id})
         _persist(log)
         return log
@@ -501,11 +532,11 @@ def ship_run(workdir=".", dry_run=False, title="", body="", card_id="", base="",
     log["smoke"] = smoke_results
     log["steps"].append({"step": "smoke", "ok": smoke_ok, "detail": json.dumps(smoke_results)[:1500]})
     if not smoke_ok:
-        rb_ok, rb_steps = rollback(repo, cfg, runner, dry_run, merged)
+        rb_ok, rb_steps = rollback(repo, cfg, runner, dry_run, merged, base=base_branch)
         log["steps"].extend(rb_steps)
         log["rollback"] = {"ok": rb_ok, "reason": "smoke_failed"}
         log["status"] = "shipped_rolled_back"
-        if card_id:
+        if card_id and not dry_run:
             log["card"] = reopen_card(card_id, {
                 "status": "shipped_rolled_back",
                 "pr_url": pr_url,
@@ -516,7 +547,7 @@ def ship_run(workdir=".", dry_run=False, title="", body="", card_id="", base="",
         return log
 
     log["status"] = "shipped"
-    if card_id:
+    if card_id and not dry_run:
         try:
             import board
             path = board.CARDS / f"{card_id}.json"

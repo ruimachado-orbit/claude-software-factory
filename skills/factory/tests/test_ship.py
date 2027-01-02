@@ -123,6 +123,74 @@ class ShipPipeline(unittest.TestCase):
         self.assertEqual(result["status"], "shipped")
         self.assertTrue(result["dry_run"])
 
+    def test_dry_run_does_not_move_card(self):
+        import board
+        board.HOME = pathlib.Path(TMP)
+        board.BOARD = board.HOME / "board"
+        board.CARDS = board.BOARD / "cards"
+        board.CARDS.mkdir(parents=True, exist_ok=True)
+        card = {
+            "id": "card-dry-run-1",
+            "column": "review",
+            "runState": "passed",
+            "title": "Dry run card",
+        }
+        (board.CARDS / "card-dry-run-1.json").write_text(json.dumps(card), encoding="utf-8")
+        result = ship.ship_run(workdir=self.repo, dry_run=True, card_id="card-dry-run-1", runner=ship.Runner({}))
+        self.assertEqual(result["status"], "shipped")
+        stored = json.loads((board.CARDS / "card-dry-run-1.json").read_text(encoding="utf-8"))
+        self.assertEqual(stored["column"], "review")
+        self.assertEqual(stored["runState"], "passed")
+        self.assertNotIn("ship", stored)
+
+    def test_rejects_unsafe_branch_name(self):
+        result = ship.ship_run(
+            workdir=self.repo,
+            branch="evil; rm -rf /",
+            runner=ship.Runner({}),
+        )
+        self.assertEqual(result["status"], "ship_failed")
+        self.assertTrue(any("unsafe" in (s.get("detail") or "") for s in result["steps"]))
+
+    def test_git_revert_rolls_back_on_base_branch(self):
+        write_ship_yaml(self.repo, """
+base_branch: main
+merge: true
+merge_method: squash
+deploy_cmd: "echo deploy-id:dep-1"
+timeout: 60
+ci_timeout: 60
+smoke:
+  urls:
+    - url: https://example.com/health
+      expect_status: 200
+      expect_body_contains: ok
+rollback:
+  strategy: git_revert
+""")
+        cmds = []
+
+        def record(kind):
+            def fn(cmd, cwd=None, timeout=600, env=None):
+                cmds.append((kind, cmd))
+                if kind == "gh_pr":
+                    return True, "https://github.com/example/repo/pull/9\n", 0
+                if kind == "deploy":
+                    return True, "deploy-id:dep-1\n", 0
+                return True, "ok\n", 0
+            return fn
+
+        hooks = {k: record(k) for k in ("push", "gh_pr", "ci", "merge", "deploy", "rollback", "rollback_deploy")}
+        hooks["http"] = lambda u: (False, f"{u['url']}: status 500, expected 200")
+        result = ship.ship_run(workdir=self.repo, runner=ship.Runner(hooks))
+        self.assertEqual(result["status"], "shipped_rolled_back")
+        rollback_cmds = [cmd for kind, cmd in cmds if kind == "rollback"]
+        self.assertTrue(rollback_cmds)
+        flat = [" ".join(c) if isinstance(c, list) else str(c) for c in rollback_cmds]
+        self.assertTrue(any("checkout" in c and "main" in c for c in flat), flat)
+        self.assertTrue(any("revert" in c for c in flat), flat)
+        self.assertFalse(any(isinstance(c, str) and "git revert" in c for c in rollback_cmds))
+
     def test_constitution_forbid_blocks_ship(self):
         const = self.repo / ".factory" / "constitution.md"
         const.write_text(
