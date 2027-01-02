@@ -8,9 +8,11 @@
   cockpit.py --watch ID    one JSON line for each phase change of a run, for the shared dashboard; ends with the launch
   cockpit.py --cloud       rebuild cloud/index.html, the shared dashboard, from cockpit.html
 
-It listens on this machine only and needs the token in the address. Besides your delivery
-verdict, the planning board may write ideas/cards under FACTORY_HOME/board and can start a
-local Claude Code `/factory` run when a card moves to Development.
+It binds to 127.0.0.1 only and needs the token in the address. Set FACTORY_TRUSTED_ORIGINS
+(comma-separated hosts or origins) when opening it through Tailscale Serve or another
+reverse proxy. Besides your delivery verdict, the planning board may write ideas/cards
+under FACTORY_HOME/board and can start a local Claude Code `/factory` run when a card
+moves to Development.
 """
 import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
 from datetime import datetime
@@ -511,6 +513,91 @@ def token():
     return path.read_text().strip()
 
 
+def _parse_host_port(value):
+    """Return (host, port_or_None) from a Host header, netloc, or origin URL. Lower-cased host."""
+    value = (value or "").strip()
+    if not value:
+        return "", None
+    if "://" in value:
+        from urllib.parse import urlparse
+        u = urlparse(value)
+        value = u.netloc or ""
+    value = value.strip().lower()
+    if value.startswith("[") and "]" in value:
+        host, _, rest = value[1:].partition("]")
+        port = rest[1:] if rest.startswith(":") and rest[1:].isdigit() else None
+        return host, int(port) if port else None
+    if value.count(":") == 1:
+        host, _, port = value.partition(":")
+        if port.isdigit():
+            return host, int(port)
+    return value, None
+
+
+def _host_key(host, port=None):
+    if not host:
+        return ""
+    if ":" in host and not host.startswith("["):
+        # Raw IPv6 without brackets.
+        return f"[{host}]:{port}" if port is not None else f"[{host}]"
+    return f"{host}:{port}" if port is not None else host
+
+
+def trusted_hosts():
+    """Hosts allowed in the Host header. Local loopback plus FACTORY_TRUSTED_ORIGINS."""
+    allowed = {
+        _host_key("127.0.0.1", PORT), "127.0.0.1",
+        _host_key("localhost", PORT), "localhost",
+        _host_key("::1", PORT), "[::1]", "::1",
+    }
+    raw = (os.environ.get("FACTORY_TRUSTED_ORIGINS") or "").strip()
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        host, port = _parse_host_port(part)
+        if not host:
+            continue
+        allowed.add(_host_key(host))
+        if port is not None:
+            allowed.add(_host_key(host, port))
+    return allowed
+
+
+def host_allowed(host_header):
+    """True if Host is loopback or listed in FACTORY_TRUSTED_ORIGINS (DNS-rebinding guard)."""
+    host, port = _parse_host_port(host_header)
+    if not host:
+        return False
+    trusted = trusted_hosts()
+    if _host_key(host, port) in trusted or _host_key(host) in trusted:
+        return True
+    # Accept host:443 / host:80 when only the bare host was configured (Tailscale Serve).
+    if port in (80, 443) and _host_key(host) in trusted:
+        return True
+    if port is None and (
+        _host_key(host, PORT) in trusted
+        or _host_key(host, 443) in trusted
+        or _host_key(host, 80) in trusted
+    ):
+        return True
+    return False
+
+
+def origin_allowed(origin_header, host_header):
+    """For mutating requests: if Origin is sent, it must match a trusted host/origin."""
+    origin = (origin_header or "").strip()
+    if not origin:
+        return True  # same-origin tools sometimes omit Origin; Host+token still required
+    o_host, o_port = _parse_host_port(origin)
+    if not o_host:
+        return False
+    if host_allowed(_host_key(o_host, o_port) if o_port is not None else o_host):
+        return True
+    h_host, _ = _parse_host_port(host_header)
+    return bool(h_host) and o_host == h_host and host_allowed(host_header)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self, code, body=b"", kind="application/json"):
         self.send_response(code)
@@ -521,10 +608,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def allowed(self):
-        # The Host check stops other sites from reaching this server through DNS rebinding.
-        host = self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
-        return host and hmac.compare_digest(self.headers.get("X-Token", "").encode(), token().encode())
+    def allowed(self, mutate=False):
+        # Host check stops DNS rebinding; token authenticates the page. Mutating calls
+        # also require Origin (when present) to match FACTORY_TRUSTED_ORIGINS / Host.
+        if not host_allowed(self.headers.get("Host", "")):
+            return False
+        if not hmac.compare_digest(self.headers.get("X-Token", "").encode(), token().encode()):
+            return False
+        if mutate and not origin_allowed(self.headers.get("Origin", ""), self.headers.get("Host", "")):
+            return False
+        return True
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -534,7 +627,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(200, b'"factory-cockpit"')
         if not path.startswith("/api/"):
             return self.reply(404)
-        if not self.allowed():
+        if not self.allowed(mutate=False):
             return self.reply(403)
         m = re.fullmatch(r"/api/step/([\w-]+)/(\w+)", path)
         if m:
@@ -565,7 +658,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
         path = self.path.split("?")[0]
-        if not self.allowed():
+        if not self.allowed(mutate=True):
             return self.reply(403)
         if path == "/api/verdict":
             if n > 20_000:

@@ -223,7 +223,31 @@ HTTP endpoints, all on `127.0.0.1` only:
 | `POST /api/board/cards/<id>/move` | `X-Token` | Move a card (Development starts a run) |
 | `GET /api/board/cards/<id>/spec` | `X-Token` | Read a card's spec markdown |
 
-The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. Requests also have to use host `127.0.0.1` or `localhost`. Overview stays observational aside from verdicts; the planning board is the path that can start a local run.
+The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. The server binds to `127.0.0.1` only. Requests must present host `127.0.0.1` / `localhost`, or a host listed in `FACTORY_TRUSTED_ORIGINS` (for Tailscale Serve and similar reverse proxies). Mutating calls that send an `Origin` header must match that same trusted set. Overview stays observational aside from verdicts; the planning board is the path that can start a local run.
+
+#### Open the cockpit from another device with Tailscale
+
+Use this when you want the cockpit on an iPad (or another machine) over your private Tailscale network, without binding the Python server to a LAN interface.
+
+1. On the machine that runs Factory, start the cockpit as usual (`/factory cockpit` or `python3 skills/factory/cockpit.py --no-open`). It still listens on `127.0.0.1:8787`.
+2. Proxy it with Tailscale Serve (HTTPS on your tailnet, forwarding to the local cockpit):
+
+```bash
+tailscale serve --bg 8787
+# or, explicitly:
+# tailscale serve --bg --https=443 http://127.0.0.1:8787
+```
+
+3. Allow the Serve hostname in the cockpit (MagicDNS name or the HTTPS origin Tailscale prints):
+
+```bash
+export FACTORY_TRUSTED_ORIGINS="https://your-machine.tailXXXX.ts.net"
+# restart the cockpit after setting the variable
+```
+
+4. On the iPad (same tailnet, Tailscale app signed in), open the Serve URL Tailscale shows, including the `#token` from the cockpit address printed at start. Drag cards with a finger, or use **Move to…** on each card; moving to Development still uses the double-start guard.
+
+Stop the proxy with `tailscale serve reset` (or disable that serve) when you are done. Do not put the cockpit on the public internet; Serve on your tailnet is enough.
 
 The screenshots above use a fictional dataset (`demo-invoice-parser`, `demo-ledger-export`). Regenerate it with `docs/demo/generate.py` after setting `CLAUDE_CONFIG_DIR` and `FACTORY_HOME` to empty directories. `FACTORY_DEMO_DATA` changes where the fake project folders are written (default `/demo-data`).
 
@@ -250,7 +274,7 @@ Open `/factory cockpit`, then choose **Planning board**.
 
 1. **Ideas.** Chat with the locally installed Claude Code (`claude -p`) to shape a request. Chat history is stored under `$FACTORY_HOME/board/ideas`. If Claude Code is not on `PATH`, set `FACTORY_CLAUDE_BIN`, or optionally set `ANTHROPIC_API_KEY` for ideas and draft specs only (never required for Overview).
 2. **Turn into spec.** On demand, draft a markdown spec in the same shape the Spec phase uses (requirements, acceptance criteria with content/output kinds, assumptions). Edit and confirm; the card lands in **To do**, and the file is written under the card's working directory (`specs/<slug>/spec.md`).
-3. **Kanban.** Columns: **To do**, **Development**, **Review**, **Done**. Drag between columns. Review maps to factory states that need a person: `--approve-spec` (`spec_approval`), recurring-finding escalation, blocked/failed runs, and deliveries waiting for accept/reject.
+3. **Kanban.** Columns: **To do**, **Development**, **Review**, **Done**. Drag with pointer/touch (visible drop target) or use **Move to…** on each card. Review maps to factory states that need a person: `--approve-spec` (`spec_approval`), recurring-finding escalation, blocked/failed runs, and deliveries waiting for accept/reject.
 4. **Development starts a run.** Moving a card to Development launches Claude Code with `/factory … using the existing specification at <specPath>`, plus the card's `--rounds` / `--approve-spec` / stop-on-recurring flags. Spec refines and freezes that file instead of starting from an empty brief. A double-start guard refuses a second launch while one is starting or running. The card links to the run in Overview and follows status automatically.
 
 Limitations: starting a run needs Claude Code with the Workflow tool and the Factory plugin/skill available; the optional API key path cannot start runs. The board does not stop or steer an in-flight workflow beyond what `/factory` already does.
@@ -269,7 +293,8 @@ None of these values are secrets. Do not put API keys in this repository.
 |---|---|---|
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code config directory |
 | `FACTORY_HOME` | `~/.claude/factory` | Run records, verdicts, cockpit token, evals, lander queue |
-| `FACTORY_PORT` | `8787` | Local cockpit port |
+| `FACTORY_PORT` | `8787` | Local cockpit port (always bound to `127.0.0.1`) |
+| `FACTORY_TRUSTED_ORIGINS` | unset | Comma-separated extra Host/Origin values allowed for the cockpit (e.g. `https://mybox.tailXXXX.ts.net`). Loopback stays allowed. |
 | `FACTORY_CLAUDE_BIN` | unset | Absolute path to the Claude Code CLI if it is not on `PATH` |
 | `FACTORY_BOARD_MODEL` | unset | Model id for the optional Anthropic HTTP fallback used by ideas/spec only |
 | `FACTORY_OPENCODE_MODEL` | unset | OpenCode `provider/model` for cross-model review |

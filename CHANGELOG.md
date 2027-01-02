@@ -5,10 +5,12 @@
 Local planning board in the cockpit.
 
 - **Planning board** tab: Ideas workspace (chat with the local Claude Code CLI; optional `ANTHROPIC_API_KEY` fallback for ideas/spec only), **Turn into spec** (factory-format markdown with acceptance criteria, edit/confirm), and a kanban (**To do**, **Development**, **Review**, **Done**).
-- Dragging a card to **Development** starts a `/factory` run for that spec through Claude Code (`claude -p`), reusing the existing spec path so Spec refines/freezes instead of replacing it. Respects `--rounds`, `--approve-spec`, and `--no-stop-on-recurring`. Double-start guarded.
+- Moving a card to **Development** (pointer drag or **Move to…**) starts a `/factory` run for that spec through Claude Code (`claude -p`), reusing the existing spec path so Spec refines/freezes instead of replacing it. Respects `--rounds`, `--approve-spec`, and `--no-stop-on-recurring`. Double-start guarded.
 - Card columns sync from run status: running → Development; `spec_approval`, recurring escalation, blocked/failed, and deliveries awaiting accept/reject → Review; accepted → Done.
-- Data under `$FACTORY_HOME/board` (ideas, cards, workspaces, logs). Still localhost-only; no telemetry.
-- Unit tests: `skills/factory/tests/test_board.py` (picked up by `python3 -m unittest discover -s skills/factory/tests`).
+- Data under `$FACTORY_HOME/board` (ideas, cards, workspaces, logs). Server still binds to `127.0.0.1` only; no telemetry.
+- **Touch / tablet:** pointer-event kanban dragging with a visible drop target (HTML5 DnD does not fire on iPad Safari), accessible **Move to…** control on every card, larger tap targets, and a responsive board/overview layout (no hover-only controls). The 3s state poll leaves the kanban DOM alone while a drag is in progress so the drop highlight does not vanish mid-gesture.
+- **Reverse proxy / Tailscale Serve:** frontend uses relative `/api/…` paths. Mutating requests check `Host` and `Origin`; set `FACTORY_TRUSTED_ORIGINS` (comma-separated hosts or origins) so a private MagicDNS / Serve hostname is accepted without turning protection off. Documented under “Open the cockpit from another device with Tailscale”.
+- Unit tests: `skills/factory/tests/test_board.py` plus Host/Origin / `FACTORY_TRUSTED_ORIGINS` coverage in `test_cockpit_e2e.py` (picked up by `python3 -m unittest discover -s skills/factory/tests`).
 
 ## 1.5.0 — 2027-01-02
 

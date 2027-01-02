@@ -11,10 +11,11 @@ h1{font-size:22px;margin:0}h2{font-size:16px;margin:0}h3{font-size:14px;margin:0
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}
 .tiles{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
 .tile{background:var(--card);padding:14px 16px}.tile b{display:block;font-size:28px;font-weight:600;line-height:1.25}.tile small{color:var(--mute);font-size:12px;display:block}
-button,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 12px}button{cursor:pointer}button:hover{border-color:var(--mute)}:focus-visible{outline:2px solid var(--opus);outline-offset:2px}
+button,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-height:44px}button{cursor:pointer}button:hover{border-color:var(--mute)}:focus-visible{outline:2px solid var(--opus);outline-offset:2px}
+input:not([type=checkbox]):not([type=range]):not([type=radio]){font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px;min-height:44px}
 .item{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--line)}.item>div:first-child{flex:1 1 320px}
 .i:before{font-weight:700;margin-right:6px}.good:before{content:"✓";color:var(--good)}.bad:before{content:"✗";color:var(--bad)}.warn:before{content:"▲";color:var(--warn)}.run:before{content:"●";color:var(--opus)}.idle:before{content:"○";color:var(--mute)}
-.fl{min-width:760px}.fh,.lane{display:grid;grid-template-columns:200px minmax(0,1fr)}.st{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;position:relative}
+.fl{min-width:min(100%,760px)}.fh,.lane{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr)}.st{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));text-align:center;position:relative}
 .st b{display:block;font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--mute);font-weight:600;transition:color .4s}.st .on b{color:var(--ink)}.st span{font-size:13px}
 .lane{border-top:1px solid var(--line);align-items:center}.lane>div:first-child{padding:10px 12px 10px 0}.name{font-weight:600;overflow-wrap:anywhere}
 .track{position:relative;height:104px}.seg{position:absolute;top:43px;height:2px;background:var(--track)}.seg.past{background:var(--done)}
@@ -52,13 +53,21 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 .idea-list{max-height:160px;overflow:auto;margin:8px 0 12px}.idea-list button{display:block;width:100%;text-align:left;margin-top:6px}
 .chat{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--page)}
 .chat .bubble{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card)}.chat .bubble.user{border-color:var(--opus)}
-.chat-form{display:flex;gap:8px;margin-top:10px}.chat-form textarea{flex:1;min-height:64px}
-.kanban{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(160px,1fr));align-items:start}@media(max-width:1100px){.kanban{grid-template-columns:repeat(2,minmax(160px,1fr))}}
+.chat-form{display:flex;gap:8px;margin-top:10px;align-items:stretch}.chat-form textarea{flex:1;min-height:64px}
+.kanban{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(160px,1fr));align-items:start}
 .col{min-height:220px;background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px}.col h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600}
-.col.drag{outline:2px dashed var(--opus)}
-.kcard{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;cursor:grab}.kcard:active{cursor:grabbing}.kcard .mute{font-size:12px;margin-top:4px}
-.kcard.busy{opacity:.75}.spec-box{width:100%;min-height:220px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
+.col.drag,.col.drop-target{outline:2px dashed var(--opus);background:color-mix(in srgb,var(--opus) 8%,var(--page))}
+.kcard{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:8px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.kcard:active{cursor:grabbing}.kcard .mute{font-size:12px;margin-top:4px}
+.kcard.busy{opacity:.75}.kcard.dragging{opacity:.55;outline:2px solid var(--opus)}
+.kcard .move-to{display:block;width:100%;margin-top:10px;cursor:pointer;touch-action:manipulation}
+.kcard .card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
+.kcard .card-actions .link{min-height:44px;padding:8px 4px;touch-action:manipulation}
+#ghost{position:fixed;z-index:20;pointer-events:none;opacity:.92;width:min(280px,70vw);box-shadow:0 8px 24px #0003;transform:rotate(1.5deg)}
+.spec-box{width:100%;min-height:220px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
 #spec-panel[hidden]{display:none!important}#spec-panel{margin-top:16px}
+.views button,.tabs button{min-height:44px;padding:10px 14px}
+@media(max-width:1100px){.kanban{grid-template-columns:repeat(2,minmax(160px,1fr))}}
+@media(max-width:720px){.kanban{grid-template-columns:minmax(0,1fr)}.chat-form{flex-direction:column}.fl{min-width:0}main{padding:12px 10px 48px}header{align-items:flex-start}}
 </style><script>window.hostTheme=document.documentElement.dataset.theme||'';try{const t=localStorage.getItem('factory-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script></head><body><main>
 <header><h1>Factory cockpit</h1><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div class="views" id="views" role="tablist" aria-label="Cockpit views" hidden><button type="button" data-view="overview" aria-pressed="true">Overview</button><button type="button" data-view="board" aria-pressed="false">Planning board</button></div><select id="fP" aria-label="Project" hidden></select><select id="fM" aria-label="Machine" hidden></select><label><input type="checkbox" id="tests"> Include tests</label><label>Theme <select id="theme"><option value="">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><span id="net" role="status">Connecting</span></div></header>
 <div id="view-overview">
@@ -76,7 +85,7 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 </div>
 <section id="view-board" class="card" hidden>
 <div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:end;margin-bottom:12px">
-  <div><h2>Planning board</h2><p class="mute">Ideas chat, turn into a factory spec, then drag cards across To do → Development → Review → Done. Local only.</p></div>
+  <div><h2>Planning board</h2><p class="mute">Ideas chat, turn into a factory spec, then drag (or Move to…) cards across To do → Development → Review → Done. Binds to localhost; open via Tailscale Serve if needed.</p></div>
   <p class="mute" id="boardMeta"></p>
 </div>
 <div class="board-layout">
@@ -349,21 +358,34 @@ function plus(){
   box.innerHTML=h;
 }
 function draw(){attention();flow();showStep();live();tiles();stages();defects();evals();plus();graph();table();detail();boardDraw();$('asof').textContent=S.pricesAsOf}
-let DB=null,VIEW='overview',ideaId=null,ideaBusy=false,draftIdeaId=null,dragCard=null;
+let DB=null,VIEW='overview',ideaId=null,ideaBusy=false,draftIdeaId=null,ptrDrag=null;
+const COLS=[{id:'todo',label:'To do'},{id:'development',label:'Development'},{id:'review',label:'Review'},{id:'done',label:'Done'}];
 const runBadge=c=>{const st=c.runState,h=c.human;if(h==='accepted')return'Accepted';if(st==='running'||c.startingAt)return'Starting / running';if(st==='spec_approval')return'Spec awaiting approval';if(st==='recurring')return'Finding recurred';if(st==='passed'||st==='partial')return'Delivery awaiting verdict';if(st)return ST[st]?.[1]||st;return c.column==='todo'?'Ready':'';};
 function setView(v){if(CLOUD)return;VIEW=v;$('view-overview').hidden=v!=='overview';$('view-board').hidden=v!=='board';
   $('views').querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));
   try{localStorage.setItem('factory-view',v)}catch{}if(v==='board')boardDraw()}
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
   const t=await r.text();let d={};try{d=t?JSON.parse(t):{}}catch{d={error:t}}if(!r.ok)throw new Error(d.error||r.statusText||'request failed');return d}
+function clearColHilite(){document.querySelectorAll('.col.drag,.col.drop-target').forEach(el=>{el.classList.remove('drag','drop-target')})}
+function removeGhost(){const g=$('ghost');if(g)g.remove()}
+function endPtrDrag(){if(ptrDrag?.el)ptrDrag.el.classList.remove('dragging');ptrDrag=null;clearColHilite();removeGhost()}
+async function moveCardTo(id,column){
+  try{const card=await api(`/api/board/cards/${id}/move`,{column});S.board.cards=(S.board.cards||[]).map(c=>c.id===card.id?{...c,...card}:c);boardDraw();if(column==='development')$('net').textContent='Factory run starting…'}
+  catch(err){alert(err.message);boardDraw()}
+}
 function boardDraw(){
   if(CLOUD||!S)return;$('views').hidden=false;const B=S.board||{ideas:[],cards:[],columns:[],claude:false,apiKeyFallback:false};
   $('boardMeta').textContent=(B.claude?'Claude Code on PATH':'Claude Code not found')+(B.apiKeyFallback?' · API key fallback available for ideas/spec':'')+(B.claude?'':' · runs need the CLI');
+  // Keep the kanban DOM stable while a pointer drag is in progress so the
+  // 3s poll cannot wipe the drop-target highlight mid-gesture (iPad).
+  if(ptrDrag){$('ideaSpec').disabled=!ideaId||ideaBusy;return}
   const ideas=B.ideas||[];$('ideaList').innerHTML=ideas.map(i=>`<button type="button" data-idea="${esc(i.id)}" aria-pressed="${i.id===ideaId}">${esc(i.title)}<span class="mute"> · ${i.messages} msg</span></button>`).join('')||'<p class="mute">No ideas yet.</p>';
-  const cols=B.columns||[{id:'todo',label:'To do'},{id:'development',label:'Development'},{id:'review',label:'Review'},{id:'done',label:'Done'}];
+  const cols=B.columns||COLS;
   const cards=B.cards||[];
   $('kanban').innerHTML=cols.map(col=>{const xs=cards.filter(c=>c.column===col.id);
-    return`<div class="col" data-col="${esc(col.id)}"><h3>${esc(col.label)} · ${xs.length}</h3>${xs.map(c=>`<article class="kcard${c.startingAt?' busy':''}" draggable="true" data-card="${esc(c.id)}"><b>${esc(c.title)}</b><p class="mute">${esc(runBadge(c))}${c.runKey?` · run ${c.runKey}`:''}</p><p class="mute">${esc((c.specPreview||'').slice(0,120))}</p>${c.runKey?`<p><button type="button" class="link" data-open-run="${esc(c.runKey)}">Open run</button></p>`:''}${c.startError?`<p class="mute i bad">${esc(c.startError)}</p>`:''}</article>`).join('')||'<p class="mute">Drop a card here.</p>'}</div>`}).join('');
+    return`<div class="col" data-col="${esc(col.id)}"><h3>${esc(col.label)} · ${xs.length}</h3>${xs.map(c=>{
+      const opts=cols.filter(x=>x.id!==col.id).map(x=>`<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('');
+      return`<article class="kcard${c.startingAt?' busy':''}" data-card="${esc(c.id)}" aria-grabbed="false"><b>${esc(c.title)}</b><p class="mute">${esc(runBadge(c))}${c.runKey?` · run ${c.runKey}`:''}</p><p class="mute">${esc((c.specPreview||'').slice(0,120))}</p><div class="card-actions">${c.runKey?`<button type="button" class="link" data-open-run="${esc(c.runKey)}">Open run</button>`:''}<label class="mute" style="flex:1 1 140px">Move to… <select class="move-to" data-move="${esc(c.id)}" aria-label="Move ${esc(c.title)} to another column"><option value="">Choose column</option>${opts}</select></label></div>${c.startError?`<p class="mute i bad">${esc(c.startError)}</p>`:''}</article>`}).join('')||'<p class="mute">Drop a card here.</p>'}</div>`}).join('');
   $('ideaSpec').disabled=!ideaId||ideaBusy;
 }
 async function loadIdea(id){ideaId=id;$('ideaErr').textContent='';$('ideaTitle').textContent='Loading…';boardDraw();
@@ -382,13 +404,37 @@ $('specClose')?.addEventListener('click',()=>$('spec-panel').hidden=true);
 $('specConfirm')?.addEventListener('click',async()=>{
   $('specErr').textContent='Saving…';try{const card=await api('/api/board/cards',{title:$('specName').value,spec:$('specText').value,ideaId:draftIdeaId,workdir:$('specWork').value.trim(),rounds:+$('specRounds').value||4,approveSpec:$('specApprove').checked,stopOnRecurring:$('specRecurring').checked});
     $('spec-panel').hidden=true;$('specErr').textContent='';S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id)];boardDraw()}catch(e){$('specErr').textContent=e.message}});
-$('kanban')?.addEventListener('dragstart',e=>{const c=e.target.closest('[data-card]');if(!c)return;dragCard=c.dataset.card;e.dataTransfer.setData('text/plain',dragCard);e.dataTransfer.effectAllowed='move'});
-$('kanban')?.addEventListener('dragend',()=>{dragCard=null;document.querySelectorAll('.col.drag').forEach(el=>el.classList.remove('drag'))});
-$('kanban')?.addEventListener('dragover',e=>{const col=e.target.closest('[data-col]');if(!col||!dragCard)return;e.preventDefault();col.classList.add('drag')});
-$('kanban')?.addEventListener('dragleave',e=>{const col=e.target.closest('[data-col]');if(col)col.classList.remove('drag')});
-$('kanban')?.addEventListener('drop',async e=>{const col=e.target.closest('[data-col]');if(!col||!dragCard)return;e.preventDefault();col.classList.remove('drag');const id=dragCard,column=col.dataset.col;
-  try{const card=await api(`/api/board/cards/${id}/move`,{column});S.board.cards=(S.board.cards||[]).map(c=>c.id===card.id?{...c,...card}:c);boardDraw();if(column==='development')$('net').textContent='Factory run starting…'}catch(err){alert(err.message)}});
+$('kanban')?.addEventListener('change',e=>{const s=e.target.closest('select[data-move]');if(!s||!s.value)return;const id=s.dataset.move,column=s.value;s.value='';moveCardTo(id,column)});
 $('kanban')?.addEventListener('click',e=>{const r=e.target.closest('[data-open-run]');if(!r)return;setView('overview');pick=r.dataset.openRun;draw();$('detail').scrollIntoView({behavior:'smooth'})});
+$('kanban')?.addEventListener('pointerdown',e=>{
+  if(e.button!=null&&e.button!==0)return;
+  if(e.target.closest('button,select,label,a,input,textarea,.move-to,.card-actions'))return;
+  const card=e.target.closest('[data-card]');if(!card||card.classList.contains('busy'))return;
+  ptrDrag={id:card.dataset.card,el:card,x:e.clientX,y:e.clientY,moved:0,active:false,pointerId:e.pointerId};
+  try{card.setPointerCapture(e.pointerId)}catch{}
+});
+$('kanban')?.addEventListener('pointermove',e=>{
+  if(!ptrDrag||ptrDrag.pointerId!==e.pointerId)return;
+  const dx=e.clientX-ptrDrag.x,dy=e.clientY-ptrDrag.y;ptrDrag.moved+=Math.abs(dx)+Math.abs(dy);ptrDrag.x=e.clientX;ptrDrag.y=e.clientY;
+  if(!ptrDrag.active&&ptrDrag.moved>8){
+    ptrDrag.active=true;ptrDrag.el.classList.add('dragging');ptrDrag.el.setAttribute('aria-grabbed','true');
+    const g=ptrDrag.el.cloneNode(true);g.id='ghost';g.classList.add('kcard');g.querySelectorAll('select,button').forEach(n=>n.remove());
+    document.body.appendChild(g);
+  }
+  if(!ptrDrag.active)return;
+  e.preventDefault();
+  const g=$('ghost');if(g){const w=g.offsetWidth||280,h=g.offsetHeight||80;g.style.left=Math.min(Math.max(8,e.clientX-40),innerWidth-w-8)+'px';g.style.top=Math.min(Math.max(8,e.clientY-20),innerHeight-h-8)+'px'}
+  clearColHilite();
+  const under=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-col]');
+  if(under)under.classList.add('drop-target','drag');
+});
+$('kanban')?.addEventListener('pointerup',async e=>{
+  if(!ptrDrag||ptrDrag.pointerId!==e.pointerId)return;
+  const d=ptrDrag,col=d.active?document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-col]'):null;
+  endPtrDrag();
+  if(d.active&&col&&col.dataset.col)await moveCardTo(d.id,col.dataset.col);
+});
+$('kanban')?.addEventListener('pointercancel',()=>endPtrDrag());
 try{if(!CLOUD&&localStorage.getItem('factory-view')==='board')VIEW='board'}catch{}
 
 function fromCloud(runs,lessons){
@@ -422,7 +468,7 @@ async function cloud(){
 const BUILD='__BUILD__',typing=()=>!!($('why')?.value||$('ideaInput')?.value||$('specText')?.value||$('specName')?.value);
 async function load(){
   try{const r=await fetch('/api/state',{headers:{'X-Token':token}});if(r.status===403)throw new Error('No access. Open the cockpit with the cockpit.py command.');if(!r.ok)throw new Error('The cockpit returned an error.');
-    S=await r.json();if(S.build!==BUILD&&!typing()){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw();if(!CLOUD)setView(VIEW)}
+    S=await r.json();if(S.build!==BUILD&&!typing()&&!ptrDrag){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw();if(!CLOUD)setView(VIEW)}
   catch(e){$('net').textContent=e instanceof TypeError?'No connection to the cockpit. Run cockpit.py again.':e.message}
   setTimeout(load,document.hidden?15000:3000)
 }
@@ -438,6 +484,10 @@ document.addEventListener('click',async e=>{
     if(r?.ok){S.runs.find(x=>x.key===pick).human=body.verdict?body:null;draw()}else{v.disabled=false;if($('err'))$('err').textContent='Could not save the verdict.'}}
   else if(k){pick=k.dataset.k;const r=S.runs.find(x=>x.key===pick);if(r?.test)$('tests').checked=true;draw();$('detail').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}
 });
-document.addEventListener('mousemove',e=>{const t=e.target.closest('[data-tip]'),b=$('tip');b.style.display=t?'block':'none';if(t){b.textContent=t.dataset.tip;b.style.left=Math.min(e.clientX+14,innerWidth-b.offsetWidth-8)+'px';b.style.top=Math.min(e.clientY+14,innerHeight-b.offsetHeight-8)+'px'}});
+const tipAt=(x,y,el)=>{const t=el?.closest?.('[data-tip]'),b=$('tip');b.style.display=t?'block':'none';if(t){b.textContent=t.dataset.tip;b.style.left=Math.min(x+14,innerWidth-b.offsetWidth-8)+'px';b.style.top=Math.min(y+14,innerHeight-b.offsetHeight-8)+'px'}};
+document.addEventListener('pointermove',e=>tipAt(e.clientX,e.clientY,e.target));
+document.addEventListener('pointerdown',e=>tipAt(e.clientX,e.clientY,e.target));
+document.addEventListener('focusin',e=>{const t=e.target.closest('[data-tip]');if(t){const r=t.getBoundingClientRect();tipAt(r.left,r.bottom,t)}});
+document.addEventListener('focusout',()=>{$('tip').style.display='none'});
 CLOUD?cloud().catch(()=>$('net').textContent='Could not read the data.'):load();
 </script></body></html>
