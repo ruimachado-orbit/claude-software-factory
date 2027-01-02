@@ -55,7 +55,7 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 <div class="grid" id="where" hidden><section class="card" id="byP"></section><section class="card" id="byM"></section></div><section class="card" id="evals"></section><section class="card" id="plus"></section><section class="card" id="mem"><div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center"><div><h2>Memory graph</h2><p class="mute" id="mS"></p></div><div style="display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center" id="mF"></div></div>
 <div class="mem"><svg id="mG" role="img" aria-label="Graph of lessons, topics, projects and notes"></svg><aside id="mD"></aside></div><details><summary>View as a list</summary><div class="scroll" id="mL"></div></details></section><section class="card" id="runs"></section><section id="detail" style="display:grid;gap:16px"></section>
 <details class="card"><summary>How each number is calculated</summary>
-<p><b>Autonomy:</b> runs that finished without being interrupted or blocked, over all runs that ended.</p>
+<p><b>Autonomy:</b> runs that finished without being interrupted, blocked, or handed back to you (spec approval, a finding that came back), over all runs that ended.</p>
 <p><b>Accepted deliveries:</b> only your verdict counts. The factory approving its own work is not enough, because the validators are models too.</p>
 <p><b>False approvals:</b> deliveries the factory approved and you rejected. This is the measure of trust in the validators.</p>
 <p><b>Lead time:</b> median time from the written spec to delivery. <b>First pass:</b> criteria that pass in round 1.</p>
@@ -72,7 +72,7 @@ const dur=s=>{if(s==null||!isFinite(s))return'–';s=Math.max(0,Math.round(s));r
 const usd=v=>v==null?'–':'$'+v.toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2}),big=n=>n>=1e6?(n/1e6).toLocaleString('en',{maximumFractionDigits:1})+' M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 const when=t=>t?new Date(t*1000).toLocaleString('en',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–',pct=(a,b)=>b?Math.round(100*a/b)+'%':'–';
 const sum=(x,f)=>x.reduce((a,b)=>a+(f(b)||0),0),med=x=>{x=[...x].sort((a,b)=>a-b);const m=x.length>>1;return x.length?x.length%2?x[m]:(x[m-1]+x[m])/2:null};
-const ST={running:['run','Running'],passed:['good','Approved by the factory'],stopped:['idle','Stopped'],stalled:['bad','No progress'],max_rounds:['bad','Out of rounds'],blocked:['warn','Blocked'],spec_conflict:['warn','Spec conflict'],budget:['bad','Out of budget'],failed:['bad','Failed'],partial:['warn','Partial'],error:['bad','Error']};
+const ST={running:['run','Running'],passed:['good','Approved by the factory'],stopped:['idle','Stopped'],stalled:['bad','No progress'],max_rounds:['bad','Out of rounds'],blocked:['warn','Blocked'],spec_conflict:['warn','Spec conflict'],recurring:['warn','Finding came back'],awaiting_approval:['warn','Awaiting spec approval'],budget:['bad','Out of budget'],failed:['bad','Failed'],partial:['warn','Partial'],error:['bad','Error']};
 const badge=r=>{const h=r.human?.verdict,[c,t]=h==='accepted'?['good','Accepted by you']:h==='rejected'?['bad','Rejected by you']:ST[r.state]||['idle',r.state];return`<span class="i ${c}">${esc(t)}</span>`};
 const CATS=['missing requirement','logic error','edge case','does not work','unsupported fact','inconsistency','form'];
 const CAT_ALIAS={'requisito em falta':'missing requirement','erro de lógica':'logic error','caso limite':'edge case','não funciona':'does not work','facto sem suporte':'unsupported fact','incoerência':'inconsistency','forma':'form','nenhuma':'none','none':'none'};
@@ -86,6 +86,8 @@ function attention(){
     if(r.state==='running'&&l)for(const a of l.agents.filter(a=>!a.done&&a.last&&S.now-a.last>(CLOUD?900:300)&&fits(r)))q.push([0,'warn',r,`${a.label} has had no signal for ${dur(S.now-a.last)}. It may be thinking or stuck: check /workflows${CLOUD?`, on machine ${r.machine}`:''}.`]);
     if(!keep(r)||r.human)continue;
     if(['blocked','spec_conflict'].includes(r.state))q.push([1,'warn',r,(l?.blocked||[]).join(' ')||'Needs a decision from you.']);
+    if(r.state==='recurring')q.push([1,'warn',r,`A finding came back after a fix, so the loop stopped${l?.escalation?` after round ${l.escalation.roundsUsed} of ${l.escalation.maxRounds}`:''}. Likely cause: ${l?.escalation?.cause||'see the chat'}`]);
+    if(r.state==='awaiting_approval')q.push([1,'warn',r,`Acceptance criteria are waiting for your approval in the chat. Nothing has been built yet.${(l?.assumptionCheck||[]).some(c=>c.status!=='confirmed')?' Some assumptions about the code are wrong or unverifiable.':''}`]);
     if(['stalled','max_rounds','budget','error','failed'].includes(r.state))q.push([2,'bad',r,`${ST[r.state][1]}. ${l?.open.length||0} open item(s).`]);
     if(['passed','partial'].includes(r.state))q.push([3,'run',r,'Delivery waiting for your verdict. Without it, there is no way to know whether the validators were right.']);
   }
@@ -161,6 +163,8 @@ function produced(d,a){
    +items('Files',r.files,x=>`<code>${esc(x)}</code>`)
    +items('Verdicts',r.results,x=>`<span class="i ${VM[x.verdict]?.[0]}">${esc(x.id)} ${VM[x.verdict]?.[1]}</span><p class="mute">${esc(x.evidence)}</p>`)
    +items('Defects',r.issues,x=>`<b>${esc({blocker:'Blocker',major:'Major',minor:'Minor'}[x.severity])}: ${esc(x.where)}</b><p class="mute">${esc(x.problem)}</p>`)
+   +items('Assumptions checked against the code',r.checks,x=>`<span class="i ${{confirmed:'good',wrong:'bad',unverifiable:'warn'}[x.status]||'idle'}">${esc(x.status)}</span> ${esc(x.assumption)}${x.correction?`<p class="mute">In fact: ${esc(x.correction)}</p>`:''}<p class="mute">${esc(x.evidence)}</p>`)
+   +para('Likely structural cause',r.cause)+items('Options',r.options)
    +items('Only you can resolve',r.blockedOnUser)+items('Spec problems',r.specProblems)+items('Assumptions',r.assumptions);
 }
 async function showStep(){
@@ -191,7 +195,7 @@ $('rpT').oninput=e=>{RP.play=false;$('rpP').textContent='Resume';RP.t=RP.t0+(RP.
 setInterval(()=>{if(!S)return;if(!RP)return document.hidden||flow();if(RP.play){RP.t=Math.min(RP.t1,RP.t+RP.speed*.25);$('rpT').value=1000*(RP.t-RP.t0)/(RP.t1-RP.t0);if(RP.t>=RP.t1){RP.play=false;$('rpP').textContent='Replay again'}}$('rpL').textContent=`${Math.round(RP.speed)}x`;flow()},250);
 function tiles(){
   const all=S.runs.filter(keep).filter(r=>r.state!=='running'),W=10;
-  const M=x=>{const auto=x.filter(r=>!['stopped','blocked','spec_conflict'].includes(r.state)),acc=x.filter(r=>r.human?.verdict==='accepted'),jud=x.filter(r=>r.human),app=jud.filter(r=>r.state==='passed'),bad=app.filter(r=>r.human.verdict==='rejected');
+  const M=x=>{const auto=x.filter(r=>!['stopped','blocked','spec_conflict','recurring','awaiting_approval'].includes(r.state)),acc=x.filter(r=>r.human?.verdict==='accepted'),jud=x.filter(r=>r.human),app=jud.filter(r=>r.state==='passed'),bad=app.filter(r=>r.human.verdict==='rejected');
     const crit=x.flatMap(r=>(r.launches.find(l=>l.rounds)||{criteria:[]}).criteria.filter(c=>c.rounds[1])),ok=crit.filter(c=>c.rounds[1].v==='pass');
     return{auto:[auto.length,x.length],acc:[acc.length,jud.length],bad:[bad.length,app.length],first:[ok.length,crit.length],lead:med(x.map(r=>r.leadTime).filter(v=>v!=null)),cost:acc.length?sum(x,r=>r.cost)/acc.length:null}};
   const a=M(all.slice(0,W)),p=all.length>=W*1.5?M(all.slice(W,2*W)):null,rate=(k,n)=>[pct(...a[k]),`${a[k][0]} of ${a[k][1]} ${n}`+(p?` · before ${pct(...p[k])}`:'')];
@@ -267,7 +271,7 @@ function detail(){
   $('detail').innerHTML=`<section class="card"><h2>${esc(r.title)}</h2><p class="mute">${badge(r)} · ${when(r.startedAt)} · ${r.launches.length} launch(es) · ${big(r.tokens)} tokens</p><p>${CLOUD?`Machine ${esc(r.machine)}. The spec, criteria and evidence stay there, in the local cockpit.`:`<code>${esc(l?.specPath||r.workdir)}</code>`}</p>${judge}</section>
   ${t.length?`<section class="card"><h2>Timeline</h2><div class="key"><span><i></i>Opus</span><span><i class="sonnet"></i>Sonnet</span><span><i class="haiku"></i>Haiku</span></div>${t.map(a=>`<div class="row" data-tip="${esc(`${a.label}\n${a.model} · ${dur(a.end-a.start)} · ${big(a.tokens)} tokens · ${usd(a.cost)}\n${a.tools} actions`)}"><span class="i ${a.ok===false?'bad':a.done?'good':r.state==='running'?'run':'idle'}">${esc(a.label)}</span><div class="bar"><i class="${['sonnet','haiku'].includes(a.model)?a.model:''}" style="left:${Math.min(99,100*(a.start-t0)/span)}%;width:${100*(a.end-a.start)/span}%"></i></div><span>${dur(a.end-a.start)}</span></div>`).join('')}</section>`:''}
   ${!CLOUD&&l?.criteria.length?`<section class="card"><h2>Spec criteria</h2><div class="scroll"><table><tr><th>Criterion</th>${rounds.map(n=>`<th>Round ${n}</th>`).join('')}</tr>${l.criteria.map(c=>`<tr><td><details><summary>${esc(c.id)} · ${esc(c.text)}</summary><p class="mute">${esc(c.requirement)}: ${esc((l.requirements.find(q=>q.id===c.requirement)||{}).text||'')}</p>${rounds.map(n=>c.rounds[n]?`<p class="mute">Evidence, round ${n}: ${esc(c.rounds[n].e)}</p>`:'').join('')}</details></td>${rounds.map(n=>{const v=vm[c.rounds[n]?.v];return`<td>${v?`<span class="i ${v[0]}">${v[1]}</span>`:'–'}</td>`}).join('')}</tr>`).join('')}</table></div>${rounds.length?'':'<p class="mute gap">No validation yet.</p>'}</section>`:''}
-  ${!CLOUD&&r.launches.some(x=>x.defects.length||x.specChanges.length)?`<section class="card"><h2>What was caught</h2>${r.launches.flatMap(x=>x.specChanges).map(c=>`<div class="item"><div><b>Spec corrected before implementation</b><p class="mute">${esc(c)}</p></div></div>`).join('')}${r.launches.flatMap(x=>x.defects).map(d=>`<div class="item"><div><b class="i ${d.severity==='minor'?'idle':'bad'}">${esc(d.where)}</b><p class="mute">${esc(d.problem)}</p></div><span class="mute">round ${d.round} · ${esc({criterion:'failed criterion',blocker:'blocker',major:'major',minor:'minor'}[d.severity])}${d.category&&d.category!=='nenhuma'&&d.category!=='none'?' · '+esc(catLabel(d.category)):''}</span></div>`).join('')}</section>`:''}`;
+  ${!CLOUD&&r.launches.some(x=>x.defects.length||x.specChanges.length||x.recurrences?.length||x.assumptionCheck?.some(c=>c.status!=='confirmed'))?`<section class="card"><h2>What was caught</h2>${r.launches.flatMap(x=>x.recurrences||[]).map(c=>`<div class="item"><div><b class="i warn">Came back after a fix: ${esc(c.fid)}</b><p class="mute">${esc(c.now)}</p></div><span class="mute">round ${c.firstRound} · fixed in ${c.fixedIn} · back in ${c.recurredIn}</span></div>`).join('')}${r.launches.flatMap(x=>(x.assumptionCheck||[]).filter(c=>c.status!=='confirmed')).map(c=>`<div class="item"><div><b class="i ${c.status==='wrong'?'bad':'warn'}">Assumption ${esc(c.status)}</b><p class="mute">${esc(c.assumption)}${c.correction?` · in fact: ${esc(c.correction)}`:''}</p></div></div>`).join('')}${r.launches.flatMap(x=>x.specChanges).map(c=>`<div class="item"><div><b>Spec corrected before implementation</b><p class="mute">${esc(c)}</p></div></div>`).join('')}${r.launches.flatMap(x=>x.defects).map(d=>`<div class="item"><div><b class="i ${d.severity==='minor'?'idle':'bad'}">${esc(d.where)}</b><p class="mute">${esc(d.problem)}</p></div><span class="mute">round ${d.round} · ${esc({criterion:'failed criterion',blocker:'blocker',major:'major',minor:'minor'}[d.severity])}${d.category&&d.category!=='nenhuma'&&d.category!=='none'?' · '+esc(catLabel(d.category)):''}</span></div>`).join('')}</section>`:''}`;
 }
 function plus(){
   const P=S.plus||{},box=$('plus');if(!box)return;
@@ -327,7 +331,7 @@ async function cloud(){
   for(const c of['runs','lessons'])DB.collection(c).onSnapshot(s=>{got[c]=s.docs.map(d=>({...d.data(),id:d.id}));say('Live · last change at '+new Date().toLocaleTimeString('en'));show()},fail);
   setInterval(()=>document.hidden||show(),5000);
 }
-const BUILD='6f3928f5',typing=()=>!!$('why')?.value;
+const BUILD='91b231fd',typing=()=>!!$('why')?.value;
 async function load(){
   try{const r=await fetch('/api/state',{headers:{'X-Token':token}});if(r.status===403)throw new Error('No access. Open the cockpit with the cockpit.py command.');if(!r.ok)throw new Error('The cockpit returned an error.');
     S=await r.json();if(S.build!==BUILD&&!typing()){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw()}

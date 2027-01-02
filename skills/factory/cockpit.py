@@ -211,7 +211,8 @@ def launch(session, run_id, info, alive, now):
     else:
         state = "stopped"
 
-    plan = next((results[a["id"]] for a in agents if a["role"] == "Plan" and isinstance(results.get(a["id"]), dict)), None)
+    plan = next((results[a["id"]] for a in agents if a["role"] == "Plan" and isinstance(results.get(a["id"]), dict) and "criteria" in results[a["id"]]), None)
+    checked = next((results[a["id"]] for a in agents if a["label"] == "check assumptions" and isinstance(results.get(a["id"]), dict)), None)
     spec = next((results[a["id"]] for a in agents if a["role"] == "Spec" and isinstance(results.get(a["id"]), dict)), None)
     source = plan or spec or {}
     verdicts, defects = {}, []
@@ -233,6 +234,8 @@ def launch(session, run_id, info, alive, now):
             "requirements": source.get("requirements", []), "rounds": max(verdicts, default=0), "maxRounds": info["args"].get("maxRounds") or 4,
             "defects": defects, "specChanges": (plan or {}).get("specChanges", []), "open": result.get("openIssues", []),
             "blocked": result.get("blockedOnUser", []) + result.get("specProblems", []),
+            "assumptionCheck": result.get("assumptionCheck") or (checked or {}).get("checks", []),
+            "recurrences": result.get("recurrences", []), "escalation": result.get("escalation"),
             "specPath": result.get("specPath") or info["args"].get("specPath"), "lessons": len(info["args"].get("lessons") or [])}
 
 
