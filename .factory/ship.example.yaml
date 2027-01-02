@@ -1,0 +1,32 @@
+# Per-project ship config for Factory (--ship). Opt-in only; never deploy without this file + --ship.
+#
+# Copy to .factory/ship.yaml and edit. Validate with:
+#   python3 skills/factory/ship.py validate --workdir .
+
+base_branch: main
+branch_prefix: factory/ship-
+merge: true
+merge_method: squash
+ci_timeout: 1800
+timeout: 600
+
+# Required. Examples:
+#   GitHub Actions:  gh workflow run deploy.yml --ref main && gh run watch --exit-status
+#   Vercel:          vercel deploy --prod --yes
+#   Netlify:         netlify deploy --prod
+#   Docker/ssh:      ./scripts/deploy.sh
+deploy_cmd: "echo 'replace with your deploy command'"
+
+smoke:
+  urls:
+    - url: https://example.com/health
+      expect_status: 200
+      expect_body_contains: ok
+  # command: "curl -fsS https://example.com/health | grep -q ok"
+
+rollback:
+  strategy: git_revert   # or: custom
+  # rollback_cmd: "./scripts/rollback.sh"
+
+# merge: false leaves the PR open and skips deploy unless deploy_on_open: true
+# deploy_on_open: false

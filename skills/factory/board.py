@@ -14,12 +14,13 @@ IDEAS = BOARD / "ideas"
 CARDS = BOARD / "cards"
 LOCK = threading.Lock()
 
-COLUMNS = ("signals", "todo", "development", "review", "done")
+COLUMNS = ("signals", "todo", "development", "review", "shipping", "done")
 COLUMN_LABELS = {
     "signals": "Signals",
     "todo": "To do",
     "development": "Development",
     "review": "Review",
+    "shipping": "Shipping",
     "done": "Done",
 }
 # Run states that mean a person must look: approval gate, escalation, delivery wait, failures.
@@ -27,7 +28,10 @@ REVIEW_STATES = frozenset({
     "spec_approval", "awaiting_approval", "recurring", "blocked", "spec_conflict",
     "passed", "partial", "failed", "error", "stalled", "max_rounds", "budget", "stopped",
     "criteria_tampered", "constitution_violation",
+    "ship_failed", "ship_blocked", "ship_forbidden", "shipped_rolled_back",
 })
+SHIPPING_STATES = frozenset({"shipping", "ship_pending"})
+SHIPPED_STATES = frozenset({"shipped"})
 START_COOLDOWN = 90  # seconds; refuse a second start while the first is still spinning up
 
 
@@ -145,44 +149,64 @@ def find_claude():
     return None
 
 
-def _sum_usage_tokens(usage):
-    """Sum Claude Code / Anthropic usage dict into a single token count."""
-    if not isinstance(usage, dict):
+def _int_usage(value):
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
         return 0
-    keys = (
-        "input_tokens", "output_tokens",
-        "cache_creation_input_tokens", "cache_read_input_tokens",
-        "cache_creation_ephemeral_5m_input_tokens",
-        "cache_creation_ephemeral_1h_input_tokens",
-    )
-    total = 0
-    for k in keys:
-        try:
-            total += int(usage.get(k) or 0)
-        except (TypeError, ValueError):
-            pass
-    # Nested cache_creation block (Claude Code sometimes nests 1h/5m counts).
-    nested = usage.get("cache_creation")
-    if isinstance(nested, dict):
-        for k, v in nested.items():
-            if "token" in str(k):
-                try:
-                    total += int(v or 0)
-                except (TypeError, ValueError):
-                    pass
-    return total
+
+
+def usage_breakdown(usage):
+    """Split Anthropic/Claude Code usage into input, output, and cache buckets.
+
+    ``spend`` excludes ``cache_read`` so token budgets are not inflated by cache hits.
+    ``total`` includes cache reads for transparency only.
+    """
+    empty = {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0, "spend": 0, "total": 0}
+    if not isinstance(usage, dict):
+        return dict(empty)
+    inp = _int_usage(usage.get("input_tokens"))
+    out = _int_usage(usage.get("output_tokens"))
+    cache_read = _int_usage(usage.get("cache_read_input_tokens"))
+    # Prefer the flat field; otherwise sum nested/ephemeral creation counts once.
+    cache_creation = _int_usage(usage.get("cache_creation_input_tokens"))
+    if not cache_creation:
+        cache_creation += _int_usage(usage.get("cache_creation_ephemeral_5m_input_tokens"))
+        cache_creation += _int_usage(usage.get("cache_creation_ephemeral_1h_input_tokens"))
+        nested = usage.get("cache_creation")
+        if isinstance(nested, dict):
+            for k, v in nested.items():
+                if "token" in str(k):
+                    cache_creation += _int_usage(v)
+    spend = inp + out + cache_creation
+    total = spend + cache_read
+    return {
+        "input": inp,
+        "output": out,
+        "cache_read": cache_read,
+        "cache_creation": cache_creation,
+        "spend": spend,
+        "total": total,
+    }
+
+
+def _sum_usage_tokens(usage):
+    """Billable-ish token count for budgets: input + output + cache writes (not cache reads)."""
+    return usage_breakdown(usage)["spend"]
 
 
 def parse_claude_json_result(raw):
     """Extract text + usage + cost from `claude -p --output-format json` stdout.
 
     Accepts a single result object or the last JSON object in a stream-json dump.
-    Returns dict: text, tokens, cost (float|None), usage (dict|None), raw_result.
+    Returns dict: text, tokens, cost (float|None), usage (dict|None), usage_breakdown, raw_result.
     """
     text_out, tokens, cost, usage, raw_result = "", 0, None, None, None
+    breakdown = usage_breakdown(None)
     blob = (raw or "").strip()
     if not blob:
-        return {"text": "", "tokens": 0, "cost": None, "usage": None, "raw_result": None}
+        return {"text": "", "tokens": 0, "cost": None, "usage": None,
+                "usage_breakdown": breakdown, "raw_result": None}
 
     candidates = []
     try:
@@ -223,7 +247,8 @@ def parse_claude_json_result(raw):
                 except (TypeError, ValueError):
                     pass
             if usage:
-                tokens = _sum_usage_tokens(usage)
+                breakdown = usage_breakdown(usage)
+                tokens = breakdown["spend"]
             if text_out or tokens or cost is not None:
                 break
 
@@ -231,15 +256,18 @@ def parse_claude_json_result(raw):
         # Not JSON usage output — treat whole stdout as plain text (compat).
         text_out = blob
     return {"text": (text_out or "").strip(), "tokens": int(tokens or 0), "cost": cost,
-            "usage": usage, "raw_result": raw_result}
+            "usage": usage, "usage_breakdown": breakdown, "raw_result": raw_result}
 
 
-def call_claude_print(prompt, cwd=None, system=None, timeout=180, with_usage=False):
+def call_claude_print(prompt, cwd=None, system=None, timeout=180, with_usage=False, allowed_tools=None):
     """Talk to the local Claude Code CLI (`claude -p`). Raises RuntimeError on failure.
 
     When with_usage is True, uses `--output-format json` and returns
-    {"text", "tokens", "cost", "usage"} so callers can enforce budgets. Otherwise
-    returns the reply text string (backward compatible).
+    {"text", "tokens", "cost", "usage", "usage_breakdown"} so callers can enforce budgets.
+    Otherwise returns the reply text string (backward compatible).
+
+    ``allowed_tools`` is an optional comma-separated string or list passed as
+    ``--allowedTools`` (needed for non-interactive ``claude -p`` web fetches).
     """
     binary = find_claude()
     if not binary:
@@ -249,6 +277,10 @@ def call_claude_print(prompt, cwd=None, system=None, timeout=180, with_usage=Fal
         )
     fmt = "json" if with_usage else "text"
     cmd = [binary, "-p", "--output-format", fmt]
+    if allowed_tools:
+        tools = allowed_tools if isinstance(allowed_tools, str) else ",".join(str(t) for t in allowed_tools)
+        if tools.strip():
+            cmd.extend(["--allowedTools", tools.strip()])
     if system:
         cmd.extend(["--append-system-prompt", system])
     # Ideas and draft specs are conversational; tools are not required for chat.
@@ -495,9 +527,18 @@ def column_from_run(run):
     if not run:
         return None
     human = (run.get("human") or {}).get("verdict") if isinstance(run.get("human"), dict) else run.get("human")
+    state = run.get("state") or ""
+    if state in SHIPPED_STATES:
+        return "done"
+    if state in SHIPPING_STATES:
+        return "shipping"
+    if human == "accepted" and state not in REVIEW_STATES and not state.startswith("ship"):
+        # Accepted locally but not yet shipping → stay ready for Done unless ship is in flight.
+        return "done"
+    if human == "accepted" and state in ("passed", "partial"):
+        return "done"
     if human == "accepted":
         return "done"
-    state = run.get("state") or ""
     if state == "running":
         return "development"
     if state in REVIEW_STATES or human == "rejected":

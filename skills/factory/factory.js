@@ -5,8 +5,9 @@ export const meta = {
     { title: 'Spec', detail: 'Opus writes requirements and acceptance criteria (imports .specify/ / .factory constitution when present)', model: 'opus' },
     { title: 'Plan', detail: 'Opus checks assumptions and constitution citations, challenges the spec, freezes it, locks acceptance tests, and splits the work', model: 'opus' },
     { title: 'Implement', detail: 'Sonnet carries out the tasks; locked acceptance tests are read-only', model: 'sonnet' },
-    { title: 'Validate', detail: 'Parallel: content review, clean-checkout usage, cross-model review, optional mutation' },
+    { title: 'Validate', detail: 'Parallel: content review, clean-checkout usage, cross-model review, breaker (adversarial proofs), optional mutation' },
     { title: 'Fix', detail: 'Sonnet fixes, Opus escalates; recurring findings, budget, or a bad spec stop the loop' },
+    { title: 'Ship', detail: 'Opt-in --ship: PR, CI, merge, deploy, smoke; rollback on failure (never without the flag)' },
   ],
 }
 
@@ -25,6 +26,12 @@ const MUTATE = job.mutate || ''
 const STOP_ON_RECURRENCE = job.stopOnRecurrence !== false
 const APPROVE_SPEC = !!job.approveSpec && !job.approved
 const CHECK_ASSUMPTIONS = job.checkAssumptions !== false
+// Breaker is on by default; --no-breaker / breaker:false disables it.
+const ENABLE_BREAKER = job.breaker !== false && !job.noBreaker
+const BREAKER_ROUNDS = Math.max(1, Number(job.breakerRounds) || 1)
+const BREAKER_BUDGET = job.breakerBudget || null
+const WANT_SHIP = !!job.ship
+const SHIP_DRY_RUN = !!job.shipDryRun || !!job.dryRun
 
 // --budget <N> or --budget $<dollars>: stop gracefully before the next round when the limit is reached.
 const parseUserBudget = (raw) => {
@@ -689,6 +696,7 @@ const ledger = newLedger()
 const recurrences = []
 let escalation = null
 const crossLog = []
+const breakerLog = []
 const kindName = { content: 'content', output: 'output' }
 
 let cleanCheckout = job.workdir
@@ -802,6 +810,7 @@ const CROSS = obj({
   clock,
 })
 const CROSSREVIEW = job.crossreview || (job.mutate ? job.mutate.replace(/mutate\.py$/, 'crossreview.py') : '')
+const BREAKER = job.breakerHelper || (CROSSREVIEW ? CROSSREVIEW.replace(/crossreview\.py$/, 'breaker.py') : (job.mutate ? job.mutate.replace(/mutate\.py$/, 'breaker.py') : ''))
 const crossSteps = CROSSREVIEW ? [
   'Write a JSON file in a system temp directory with {"goal": the goal above, "criteria": the criteria as objects with id, text and how}. Nothing else: no conversation, no agent names.',
   'Then run:',
@@ -838,20 +847,70 @@ ${crossSteps}${manualSteps}
 Do not modify the deliverable or the spec. Return harness, model and one result for every criterion id.`,
   { label: `cross-validate · round ${round}`, phase: 'Validate', model: 'sonnet', effort: 'medium', schema: CROSS })
 
+const BREAKER_OUT = obj({
+  harness: { type: 'string', description: 'opencode, codex, gemini, or claude (fallback)' },
+  model: str,
+  fallback: { type: 'boolean' },
+  proven: { type: 'array', items: obj({
+    id: str, problem: str, where: str, severity: { type: 'string', enum: ['blocker', 'major', 'minor'] },
+    category: str, proofCommand: str, proofPath: str, exit: { type: 'integer' },
+  }, ['id', 'problem']) },
+  discarded: { type: 'array', items: obj({
+    id: str, problem: str, reason: str,
+  }, ['id', 'reason']) },
+  issues: VERDICT.properties.issues,
+  clock,
+})
+const runBreaker = () => {
+  if (!ENABLE_BREAKER) return Promise.resolve(null)
+  const breakerSteps = BREAKER ? [
+    'Write a JSON file in a system temp directory with {"goal", "criteria":[{id,text,how}], "rounds": ' + BREAKER_ROUNDS + (BREAKER_BUDGET ? ', "budget":{"tokens":' + Number(BREAKER_BUDGET) + '}' : '') + '}.',
+    'Then run:',
+    '  python3 "' + BREAKER + '" request "' + job.workdir + '" "' + SPEC + '" <that JSON file> <temp dir>/breaker-request.json',
+    '  python3 "' + BREAKER + '" run "' + job.workdir + '" <temp dir>/breaker-request.json --timeout 300 --rounds ' + BREAKER_ROUNDS,
+    'The helper tries OpenCode, then Codex, then Gemini (same order as cross-review), then falls back.',
+    'It discards findings whose proving command does not FAIL. Return proven and discarded lists from its JSON, plus issues built from proven findings only.',
+    'If the helper is missing, you may author findings yourself but MUST prove each with:',
+    '  python3 "' + BREAKER + '" prove "' + job.workdir + '" <temp dir>/findings.json',
+    'or, if prove is unavailable, write a scratch failing test and run a command that exits non-zero; keep only those that fail.',
+  ].join('\n') : 'Author adversarial findings yourself. Each must include a proof.command that FAILS on the current tree. Discard opinions without a failing proof.'
+  return agent(`You arrange the BREAKER: an adversarial validator whose only job is to break the change.
+Prefer a model/harness that is not the builder (OpenCode → Codex → Gemini → Claude fallback).
+
+${BRIEF}
+
+CRITERIA
+${CRITERIA}
+
+LOCKED ACCEPTANCE TESTS (do not edit): ${list(criteriaLock.files)}
+
+${breakerSteps}
+
+Return harness, model, fallback, proven (only findings with a failing proof), discarded (opinions dropped), and issues (one per proven finding: severity, category, where, problem, fix). Record under ${QUALITY} key "breaker": {"round": ${round}, "proven": n, "discarded": n, "harness"}.`,
+    { label: `breaker · round ${round}`, phase: 'Validate', model: 'sonnet', effort: 'medium', schema: BREAKER_OUT })
+}
+
   const prepared = await prepareCleanCheckout()
   track(`prepare clean checkout · round ${round}`, 'Validate', 'sonnet', prepared)
   tick(prepared)
   cleanCheckout = (prepared && prepared.files && prepared.files[0]) || (prepared && prepared.summary && prepared.summary.trim().split(/\s+/).pop()) || job.workdir
   if (prepared) log(`Round ${round}: usage validator clean checkout → ${cleanCheckout}`)
 
-  const [content, output, cross] = await parallel([() => validate('content', job.workdir), () => validate('output', cleanCheckout), () => crossValidate()])
+  const [content, output, cross, breaker] = await parallel([
+    () => validate('content', job.workdir),
+    () => validate('output', cleanCheckout),
+    () => crossValidate(),
+    () => runBreaker(),
+  ])
   const verdicts = { content, output }
   track(`validate content · round ${round}`, 'Validate', 'opus', content)
   track(`validate output · round ${round}`, 'Validate', 'sonnet', output)
   track(`cross-validate · round ${round}`, 'Validate', cross && !cross.fallback ? cross.harness : 'sonnet', cross)
+  if (breaker) track(`breaker · round ${round}`, 'Validate', breaker.fallback ? 'sonnet' : (breaker.harness || 'sonnet'), breaker)
   tick(cross)
   tick(content); tick(output)
-  for (const v of [content, output, cross]) {
+  if (breaker) tick(breaker)
+  for (const v of [content, output, cross, breaker]) {
     if (v && Array.isArray(v.criterionFlags)) criterionFlags.push(...v.criterionFlags.map(f => ({ ...f, round })))
   }
 
@@ -870,7 +929,30 @@ Do not modify the deliverable or the spec. Return harness, model and one result 
     crossLog.push({ round, harness: cross.harness, model: cross.model || '', fallback: !!cross.fallback, failed: (cross.results || []).filter(r => r.verdict === 'fail').map(r => r.id) })
     log(`Round ${round}: cross review by ${cross.fallback ? 'Claude (no external harness available)' : cross.harness}`)
   }
-  const issues = [content, output].filter(Boolean).flatMap(v => v.issues).concat(cross ? (cross.issues || []).map(i => ({ ...i, where: `${i.where} (cross review)` })) : [])
+  if (breaker) {
+    const proven = breaker.proven || []
+    const discarded = breaker.discarded || []
+    breakerLog.push({
+      round,
+      harness: breaker.harness || '',
+      model: breaker.model || '',
+      fallback: !!breaker.fallback,
+      proven: proven.map(p => ({ id: p.id, problem: p.problem, where: p.where, proofCommand: p.proofCommand || p.proof?.command })),
+      discarded: discarded.map(d => ({ id: d.id, reason: d.reason || 'unproven', problem: d.problem || '' })),
+    })
+    log(`Round ${round}: breaker ${breaker.fallback ? 'Claude (fallback)' : breaker.harness} — ${proven.length} proven, ${discarded.length} discarded`)
+  }
+  const breakerIssues = (breaker && (breaker.issues || [])).map(i => ({ ...i, where: `${i.where} (breaker)` }))
+    .concat((breaker && breaker.proven || []).filter(p => !(breaker.issues || []).some(i => i.where === p.where && i.problem === p.problem)).map(p => ({
+      severity: p.severity || 'major',
+      category: p.category || 'logic error',
+      where: `${p.where || 'deliverable'} (breaker)`,
+      problem: p.problem,
+      fix: p.fix || `Fix so that this proof passes, then add it to locked acceptance: ${p.proofCommand || p.proof?.command || ''}`.trim(),
+    })))
+  const issues = [content, output].filter(Boolean).flatMap(v => v.issues)
+    .concat(cross ? (cross.issues || []).map(i => ({ ...i, where: `${i.where} (cross review)` })) : [])
+    .concat(breakerIssues)
   const failing = criteria.filter(c => c.verdict !== 'pass')
   const serious = issues.filter(i => i.severity !== 'minor')
   const open = [
@@ -884,6 +966,7 @@ Do not modify the deliverable or the spec. Return harness, model and one result 
     round, passed: criteria.length - failing.length, total: criteria.length, seriousIssues: serious.length,
     verdicts: Object.fromEntries(criteria.map(c => [c.id, c.verdict])),
     defects: open.map(x => short(x, 400)),
+    breaker: breaker ? { proven: (breaker.proven || []).length, discarded: (breaker.discarded || []).length } : null,
   })
 
   const recurred = trackFindings(ledger, round, [
@@ -1060,6 +1143,8 @@ return {
   history,
   blindBuilds,
   crossModel: crossLog,
+  breaker: breakerLog,
+  breakerEnabled: ENABLE_BREAKER,
   qualityPath: QUALITY,
   criteriaLock,
   criterionFlags,
@@ -1068,4 +1153,7 @@ return {
   cleanCheckout,
   budget: USER_BUDGET,
   criterionCosts,
+  // Ship is opt-in and run by the main agent after acceptance (and after --land); record intent only.
+  shipRequested: WANT_SHIP,
+  shipDryRun: SHIP_DRY_RUN,
 }

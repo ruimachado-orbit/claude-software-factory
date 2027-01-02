@@ -201,6 +201,110 @@ class DivergenceAndBudget(unittest.TestCase):
         self.assertEqual(parsed["cost"], 0.004)
         self.assertIn("pages", parsed["text"])
 
+    def test_usage_excludes_cache_reads_from_token_budget(self):
+        usage = {
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "cache_read_input_tokens": 5000,
+            "cache_creation_input_tokens": 50,
+        }
+        br = board.usage_breakdown(usage)
+        self.assertEqual(br["input"], 100)
+        self.assertEqual(br["output"], 20)
+        self.assertEqual(br["cache_read"], 5000)
+        self.assertEqual(br["cache_creation"], 50)
+        self.assertEqual(br["spend"], 170)
+        self.assertEqual(br["total"], 5170)
+        raw = json.dumps({
+            "type": "result",
+            "result": "ok",
+            "usage": usage,
+            "total_cost_usd": 0.02,
+        })
+        parsed = board.parse_claude_json_result(raw)
+        self.assertEqual(parsed["tokens"], 170)
+        self.assertEqual(parsed["usage_breakdown"]["cache_read"], 5000)
+        self.assertEqual(parsed["cost"], 0.02)
+
+    def test_budget_clock_prefers_cost(self):
+        clock = signals.BudgetClock(30, token_budget=1_000_000, usd_budget=0.01)
+        clock.add_usage(10, 0.02, breakdown={"input": 8, "output": 2, "cache_read": 9999, "spend": 10})
+        self.assertEqual(clock.check(), "usd_budget")
+        self.assertEqual(clock.usage["cache_read"], 9999)
+
+    def test_recompute_hops_promotes_linked_repos(self):
+        queries = [{"kind": "github_topic", "q": "topic agents", "seed": "github_trending_topic:agents"}]
+        pages = [
+            {"url": "https://github.com/topics/agents", "title": "topic", "hop": 0,
+             "hopPath": ["seed:github_trending_topic:agents"]},
+            {"url": "https://github.com/acme/agent-kit", "title": "repo", "hop": 0,
+             "hopPath": ["seed:https://github.com/acme/agent-kit"]},
+            {"url": "https://github.com/acme/other", "title": "linked", "hop": 0,
+             "hopPath": ["seed:github_trending_topic:agents", "link:https://github.com/acme/other"]},
+        ]
+        out = signals.recompute_hops(pages, queries)
+        by_url = {p["url"]: p for p in out}
+        self.assertEqual(by_url["https://github.com/topics/agents"]["hop"], 0)
+        self.assertEqual(by_url["https://github.com/acme/agent-kit"]["hop"], 1)
+        self.assertEqual(by_url["https://github.com/acme/other"]["hop"], 1)
+        self.assertGreaterEqual(len(by_url["https://github.com/acme/agent-kit"]["hopPath"]), 2)
+        # Keyword seeds may surface repos directly as hop 0.
+        kw = signals.recompute_hops(
+            [{"url": "https://github.com/x/y", "title": "t", "hop": 0, "hopPath": ["seed:https://github.com/x/y"]}],
+            [{"kind": "keyword", "q": "demo", "seed": "keyword:demo"}],
+        )
+        self.assertEqual(kw[0]["hop"], 0)
+
+    def test_weekly_cap_is_per_workdir(self):
+        week = signals.now()
+        cards = [
+            {"tags": ["auto-discovered"], "createdAt": week, "workdir": "/proj/a"},
+            {"tags": ["auto-discovered"], "createdAt": week, "workdir": "/proj/a"},
+            {"tags": ["auto-discovered"], "createdAt": week, "workdir": "/proj/b"},
+        ]
+        self.assertEqual(signals.signals_this_week(cards, workdir="/proj/a"), 2)
+        self.assertEqual(signals.signals_this_week(cards, workdir="/proj/b"), 1)
+        self.assertEqual(signals.signals_this_week(cards), 3)
+        kept2, dropped2 = signals.apply_weekly_cap([{"title": "n"}, {"title": "m"}], cap=2, already=2)
+        self.assertEqual(kept2, [])
+        self.assertEqual(len(dropped2), 2)
+        # Room remains for project B even when A is at cap.
+        already_b = signals.signals_this_week(cards, workdir="/proj/b")
+        kept_b, _ = signals.apply_weekly_cap([{"title": "x"}], cap=2, already=already_b)
+        self.assertEqual(len(kept_b), 1)
+
+    def test_detect_web_tool_denial(self):
+        msg = signals.detect_web_tool_denial(
+            "Permission to use WebSearch has been denied in non-interactive mode.",
+            pages=[],
+        )
+        self.assertIsNotNone(msg)
+        self.assertIn("allowedTools", msg)
+        self.assertIsNone(signals.detect_web_tool_denial("ok", pages=[{"url": "https://x"}]))
+
+    def test_default_fetcher_passes_allowed_tools(self):
+        captured = {}
+
+        def fake_print(prompt, cwd=None, system=None, timeout=180, with_usage=False, allowed_tools=None):
+            captured["allowed_tools"] = allowed_tools
+            return {
+                "text": json.dumps({"pages": [{"url": "https://github.com/x/y", "title": "t", "snippet": "s", "hop": 0}]}),
+                "tokens": 10,
+                "cost": 0.001,
+                "usage_breakdown": {"input": 8, "output": 2, "cache_read": 0, "spend": 10},
+            }
+
+        with mock.patch.object(board, "find_claude", return_value="/usr/bin/claude"), \
+             mock.patch.object(board, "call_claude_print", side_effect=fake_print):
+            out = signals.default_fetcher(
+                [{"kind": "keyword", "q": "demo", "seed": "keyword:demo"}],
+                {"divergence": 1, "max_pages_per_round": 5, "domain_allowlist": ["github.com"]},
+                "/tmp",
+            )
+        self.assertEqual(captured["allowed_tools"], "WebSearch,WebFetch")
+        self.assertEqual(out["pages"][0]["hop"], 0)  # keyword seed may hit the repo directly
+
+
 
 class SignalsBoardInvariants(unittest.TestCase):
     def setUp(self):
@@ -477,6 +581,24 @@ routines:
 """, encoding="utf-8")
         out = signals.run_signals(self.work, source="web", routine_name="paused-one")
         self.assertEqual(out.get("skipped"), "routine_paused")
+
+    def test_web_tool_denial_marks_run_failed(self):
+        def fetcher(queries, routine, workdir, clock=None):
+            return {
+                "pages": [],
+                "error": "Web tools denied in non-interactive mode. Pass --allowedTools WebSearch,WebFetch (read-only). Signal run failed with 0 pages.",
+                "tokens": 0,
+                "cost": None,
+                "failed": True,
+            }
+
+        out = signals.run_signals(self.work, source="web", fetcher=fetcher, dry_run=True)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["run"]["stopReason"], "web_tools_denied")
+        self.assertTrue(any("allowedTools" in e for e in out["run"]["errors"]))
+        logged = signals.list_signal_runs(1)[0]
+        self.assertFalse(logged["ok"])
+        self.assertTrue(logged["errors"])
 
 
 if __name__ == "__main__":

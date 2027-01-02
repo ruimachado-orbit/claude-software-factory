@@ -2,6 +2,7 @@
 version: 1
 autonomy_level: 1
 signals_per_week: 10
+ship: allow
 budgets:
   tokens: 200000
   usd: null
@@ -34,6 +35,7 @@ Every signal and every spec must cite the articles it respects (for example Arti
 2.3 MUST NOT start a factory run without a human moving a Planning board card to Development.
 2.4 MUST require evidence links for every improvement signal; no evidence means no signal.
 2.5 MUST force `--approve-spec` for any card that originated from an auto-discovered signal.
+2.6 MUST NOT deploy or open a production ship without explicit `--ship`; `ship: forbid|require|allow` in frontmatter controls policy.
 
 ## Definition of ready
 

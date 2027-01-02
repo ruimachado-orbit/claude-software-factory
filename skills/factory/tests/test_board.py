@@ -70,10 +70,15 @@ class BoardTransitions(unittest.TestCase):
         self.assertEqual(board.column_from_run({"state": "passed"}), "review")
         self.assertEqual(board.column_from_run({"state": "passed", "human": {"verdict": "accepted"}}), "done")
         self.assertEqual(board.column_from_run({"state": "failed"}), "review")
+        self.assertEqual(board.column_from_run({"state": "shipping"}), "shipping")
+        self.assertEqual(board.column_from_run({"state": "shipped"}), "done")
+        self.assertEqual(board.column_from_run({"state": "shipped_rolled_back"}), "review")
 
     def test_signals_column_is_first(self):
         self.assertEqual(board.COLUMNS[0], "signals")
         self.assertEqual(board.COLUMN_LABELS["signals"], "Signals")
+        self.assertIn("shipping", board.COLUMNS)
+        self.assertEqual(board.COLUMNS.index("shipping"), board.COLUMNS.index("review") + 1)
 
     def test_sync_moves_card_into_review_on_spec_approval(self):
         card = self._card(column="development", runKey="run-1")
