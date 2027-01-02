@@ -545,6 +545,7 @@ def extras(runs):
                 "status": s.get("status"), "pr_url": s.get("pr_url"), "deploy_id": s.get("deploy_id"),
                 "branch": s.get("branch"), "at": s.get("at"), "dry_run": s.get("dry_run"),
                 "smoke_ok": (not smoke) or all(x.get("ok") for x in smoke if isinstance(x, dict)),
+                "smoke_ran": bool(smoke),
                 "rollback": s.get("rollback"),
             })
         if len(ships) >= 12:

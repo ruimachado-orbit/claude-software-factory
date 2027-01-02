@@ -42,13 +42,34 @@ Rebuild `cloud/index.html` via `cockpit.py --cloud`. Re-captured after matrix. R
 - `docs/images/cockpit-signal-card-sheet-390.png`
 - overview band crops for step-trace / evals / memory graph
 
-## Remaining / deferred visual
+## Iteration 4 — owner visual pass, then final capture
 
-| Item | Reason |
+Fixes after the second owner review, plus the last Overview pass:
+
+- Collapsed Ideas no longer reserves a kanban column
+- Signal actions keep full labels; confidence and hop render as chips
+- Card previews use the Problem sentence, without markdown
+- Review cards size to content; empty action rows stay hidden
+- Board Recent runs is a table with status badges
+- Footer version removed (header already shows 2.3.1)
+- Board columns size to content with a max height
+- Header keeps the literal `--ship`
+- Phone columns are about 85vw with a peek of the next column
+- Overview runs become stacked cards at 1024px and below, with the metric fields in two columns
+- A finished unsuccessful run marks the stop stage in red with “stopped here”; completed stages keep the check
+- Phone attention rows keep View on the same line as the title
+
+Final capture: 390, 820, 1180, and 1440, light and dark, Overview and Planning board. Copies also live in `/opt/cursor/artifacts/qa-after/`.
+
+## Remaining minor issues
+
+| Item | Notes |
 |---|---|
-| Six kanban columns always need horizontal scroll below ~1560px | By design (scroll-snap); not a defect |
-| Recent-runs mute text is dense | Readable; further redesign deferred |
-| Icon-only signal actions on phone hide `.lbl` | Intentional compactness; targets now 44px |
+| Six kanban columns scroll horizontally below ~1560px | By design (scroll-snap) |
+| Desktop and iPad-landscape run tables leave a wide gap between Status and Lead time | All columns stay readable; Cost is not clipped |
+| iPad stacked run cards leave empty space in the second metric column | Labels and values stay aligned |
+| Phone production line wraps the seven stages onto two rows | Done, live, and stop markers stay visible |
+| Demo board prints the local workdir path | Demo dataset path, not a layout defect |
 
 ## Before / after paths
 
@@ -58,3 +79,9 @@ Rebuild `cloud/index.html` via `cockpit.py --cloud`. Re-captured after matrix. R
 | iPad portrait board | `docs/images/qa/before-ipad.png` | `docs/images/qa/after-ipad.png` |
 | Desktop board light | `docs/images/qa/before-desktop.png` | `docs/images/qa/after-desktop.png` |
 | Desktop board dark | `docs/images/qa/before-desktop-dark.png` | `docs/images/qa/after-desktop-dark.png` |
+| Phone overview light | — | `docs/images/qa/after-overview-phone.png` |
+| Phone overview dark | — | `docs/images/qa/after-overview-phone-dark.png` |
+| iPad overview light | — | `docs/images/qa/after-overview-ipad.png` |
+| iPad overview dark | — | `docs/images/qa/after-overview-ipad-dark.png` |
+| Desktop overview light | — | `docs/images/qa/after-overview-desktop.png` |
+| Desktop overview dark | — | `docs/images/qa/after-overview-desktop-dark.png` |

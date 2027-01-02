@@ -136,6 +136,10 @@ DEMO_SPEC = (
 )
 
 
+def board_spec(problem):
+    return DEMO_SPEC.replace("Operators need JSON line items from receipt images.", problem, 1)
+
+
 def iso(ts):
     return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(ts))
 
@@ -651,12 +655,23 @@ def main():
         "updatedAt": int(now - 30), "messages": [],
     }, indent=1))
 
-    spec_path = invoice / "specs" / "board-demo" / "spec.md"
-    write(spec_path, DEMO_SPEC)
-    receipt_spec = receipt / "specs" / "board-demo" / "spec.md"
-    write(receipt_spec, DEMO_SPEC)
-    ledger_spec = ledger / "specs" / "board-demo" / "spec.md"
-    write(ledger_spec, DEMO_SPEC)
+    def card_spec(project, slug, problem):
+        path = project / "specs" / "board-demo" / f"{slug}.md"
+        write(path, board_spec(problem))
+        return str(path)
+
+    receipt_spec = card_spec(receipt, "receipt-normaliser", "Operators need JSON line items from receipt images.")
+    promoted_spec = card_spec(invoice, "retry-downloads", "Invoice downloads should retry with backoff when the network flakes.")
+    dev_spec = card_spec(receipt, "parser-follow-up", "The receipt normaliser should keep working after a follow-up change.")
+    ledger_spec = card_spec(ledger, "ledger-hardening", "Ledger export should keep monthly totals stable after hardening.")
+    vat_spec = card_spec(receipt, "vat-rounding", "VAT rounding should match the printed receipt total.")
+    deploy_spec = card_spec(invoice, "silent-deploy", "A production deploy must wait for an explicit operator confirmation.")
+    nightly_spec = card_spec(ledger, "nightly-ship", "Nightly ledger export should ship only after smoke checks pass.")
+    rollback_spec = card_spec(invoice, "parser-rollback", "A parser release should roll back when the smoke check fails.")
+    totals_spec = card_spec(receipt, "receipt-totals", "Receipt scan should flag totals that do not add up.")
+    shipping_spec = card_spec(invoice, "parser-ship", "The invoice parser should publish only after CI and smoke pass.")
+    nif_spec = card_spec(invoice, "nif-check", "Portuguese tax IDs should be checked before an invoice is stored.")
+    shipped_spec = card_spec(invoice, "parser-cli-ship", "The invoice parser CLI should print one JSON object per invoice.")
 
     long_title = ("Retry flaky invoice downloads with exponential backoff, jitter, a capped attempt budget, "
                   "and a single stderr line per skipped URL so operators can see what never arrived")
@@ -706,48 +721,48 @@ def main():
     ))
     write_card(base_card(
         card_todo_promoted, "Retry on flaky network IO (promoted)", "todo", invoice, now - 3000, now - 40,
-        specPath=str(spec_path), fromSignal=True, approveSpec=True,
+        specPath=promoted_spec, fromSignal=True, approveSpec=True,
         tags=["auto-discovered", "web", "improvement"],
     ))
     write_card(base_card(
         card_dev, "Invoice parser follow-up", "development", receipt, t["running"], now - 20,
-        specPath=str(receipt_spec), runKey=run_live, runState="running",
+        specPath=dev_spec, runKey=run_live, runState="running",
     ))
     write_card(base_card(
         card_review, "Ledger export hardening", "review", ledger, t["ledger"], now - 20,
-        specPath=str(ledger_spec), runKey=run_ledger, runState="passed", approveSpec=True,
+        specPath=ledger_spec, runKey=run_ledger, runState="passed", approveSpec=True,
     ))
     write_card(base_card(
         card_review_wait, "VAT rounding spec gate", "review", receipt, t["awaiting"], now - 20,
-        specPath=str(receipt_spec), runKey=run_wait, runState="awaiting_approval", approveSpec=True,
+        specPath=vat_spec, runKey=run_wait, runState="awaiting_approval", approveSpec=True,
     ))
     write_card(base_card(
         card_review_cons, "Silent auto-deploy proposal", "review", invoice, t["constitution"], now - 20,
-        specPath=str(spec_path), runKey=run_cons, runState="constitution_violation",
+        specPath=deploy_spec, runKey=run_cons, runState="constitution_violation",
     ))
     write_card(base_card(
         card_review_shipf, "Nightly ledger ship", "review", ledger, t["ship_failed"], now - 20,
-        specPath=str(ledger_spec), runKey=run_shipf, runState="ship_failed",
+        specPath=nightly_spec, runKey=run_shipf, runState="ship_failed",
     ))
     write_card(base_card(
         card_review_roll, "Parser production ship", "review", invoice, t["rolled_back"], now - 20,
-        specPath=str(spec_path), runKey=run_roll, runState="shipped_rolled_back",
+        specPath=rollback_spec, runKey=run_roll, runState="shipped_rolled_back",
     ))
     write_card(base_card(
         card_review_fail, "Receipt scan totals", "review", receipt, t["failed"], now - 20,
-        specPath=str(receipt_spec), runKey=run_fail, runState="failed",
+        specPath=totals_spec, runKey=run_fail, runState="failed",
     ))
     write_card(base_card(
         card_shipping, "Invoice parser production ship", "shipping", invoice, now - 200, now - 10,
-        specPath=str(spec_path), runState="shipping", human="accepted",
+        specPath=shipping_spec, runState="shipping", human="accepted",
     ))
     write_card(base_card(
         card_done, "NIF check helper", "done", invoice, t["passed"], now - 20,
-        specPath=str(spec_path), runKey=run_passed, runState="passed", human="accepted",
+        specPath=nif_spec, runKey=run_passed, runState="passed", human="accepted",
     ))
     write_card(base_card(
         card_done_shipped, "Invoice parser CLI ship", "done", invoice, t["passed"], now - 15,
-        specPath=str(spec_path), runState="shipped", human="accepted",
+        specPath=shipped_spec, runState="shipped", human="accepted",
     ))
 
     print(f"wrote demo data under {CLAUDE} and {HOME}")

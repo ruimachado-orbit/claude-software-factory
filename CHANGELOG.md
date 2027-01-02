@@ -14,6 +14,9 @@ Point-by-point project review, cockpit visual QA, and safe fixes from the 2.3.0 
 - Ship: dry-run no longer moves board cards; git/gh use argv lists; `git_revert` runs on `base_branch`.
 - Lander lock paths confined to the worktree.
 - Planning board touch targets ≥44px; phone routines table stacked cards (no “Stat us” wrap / button overlap).
+- Planning board visual pass: Ideas collapse frees the kanban column; full action labels; readable confidence/hop chips; markdown-free card previews; content-sized cards; Recent runs table; literal `--ship`; phone columns ~85vw with peek.
+- Overview visual pass: memory graph labels only projects until a node is selected and hide when they would collide; phone time/cost bars keep a readable track; ship log statuses read as words; blocked ships say smoke not run; production-line checks stay readable; KPI comparisons sit on their own line; attention copy uses item/items.
+- Overview follow-up: run tables stay readable on tablet and phone; a failed run marks the stage where it stopped; phone attention rows keep the View button on the same line as the title.
 
 ### Docs
 
