@@ -49,29 +49,59 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 .abrow{display:grid;grid-template-columns:70px minmax(0,1fr) 90px;gap:8px;align-items:center;margin-top:6px}.abrow .bar{height:12px}
 .views{display:flex;gap:8px;flex-wrap:wrap}.views button[aria-pressed=true]{border-color:var(--ink);font-weight:600}
 #view-board[hidden],#view-overview[hidden]{display:none!important}
-.board-layout{display:grid;gap:16px;grid-template-columns:minmax(280px,380px) minmax(0,1fr)}@media(max-width:960px){.board-layout{grid-template-columns:minmax(0,1fr)}}
+.board-layout{display:grid;gap:16px;grid-template-columns:minmax(280px,360px) minmax(0,1fr)}
+.ideas-panel{min-width:0}
+.ideas-panel summary.ideas-toggle{display:none;list-style:none;cursor:pointer;font-weight:600;padding:10px 0;min-height:44px;align-items:center}
+.ideas-panel summary.ideas-toggle::-webkit-details-marker{display:none}
 .idea-list{max-height:160px;overflow:auto;margin:8px 0 12px}.idea-list button{display:block;width:100%;text-align:left;margin-top:6px}
 .chat{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--page)}
 .chat .bubble{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card)}.chat .bubble.user{border-color:var(--opus)}
 .chat-form{display:flex;gap:8px;margin-top:10px;align-items:stretch}.chat-form textarea{flex:1;min-height:64px}
-.kanban{display:grid;gap:12px;grid-template-columns:repeat(5,minmax(140px,1fr));align-items:start}
-.tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:2px 4px 0 0;color:var(--mute)}
-.sig-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.sig-actions button{min-height:40px;font-size:12px;padding:6px 8px}
-.col{min-height:220px;background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px}.col h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600}
+.kanban-wrap{overflow-x:auto;overflow-y:visible;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;padding-bottom:8px}
+.kanban{display:grid;gap:12px;grid-template-columns:repeat(5,minmax(260px,1fr));align-items:start;min-width:min(100%,1340px)}
+.tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:0 4px 0 0;color:var(--mute);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.sig-actions{display:flex;flex-wrap:nowrap;gap:4px;margin-top:8px;align-items:center}
+.sig-actions .sig-btn{flex:1 1 0;min-width:0;min-height:36px;font-size:11px;padding:4px 6px;display:inline-flex;align-items:center;justify-content:center;gap:4px;line-height:1.2}
+.sig-actions .sig-btn .ico{font-size:13px;line-height:1;opacity:.85}
+.sig-more{position:relative;flex:0 0 auto}
+.sig-more>button{min-height:36px;min-width:36px;padding:4px 8px;font-size:14px}
+.sig-more .menu{position:absolute;right:0;bottom:calc(100% + 4px);z-index:5;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:160px;box-shadow:0 8px 24px #0003;display:none}
+.sig-more.open .menu{display:block}
+.sig-more .menu label{display:block;font-size:12px;color:var(--mute);margin-bottom:4px}
+.sig-more .menu select{width:100%;min-height:40px}
+.col{min-height:220px;min-width:260px;scroll-snap-align:start;background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px}.col h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600}
 .col.drag,.col.drop-target{outline:2px dashed var(--opus);background:color-mix(in srgb,var(--opus) 8%,var(--page))}
-.kcard{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:8px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.kcard:active{cursor:grabbing}.kcard .mute{font-size:12px;margin-top:4px}
-.kcard.busy{opacity:.75}.kcard.dragging{opacity:.55;outline:2px solid var(--opus)}
-.kcard .move-to{display:block;width:100%;margin-top:10px;cursor:pointer;touch-action:manipulation}
-.kcard .card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
-.kcard .card-actions .link{min-height:44px;padding:8px 4px;touch-action:manipulation}
+.kcard{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.kcard:active{cursor:grabbing}.kcard .mute{font-size:12px;margin-top:4px}
+.kcard.busy{opacity:.75}.kcard.dragging{opacity:.55;outline:2px solid var(--opus);cursor:grabbing}
+.kcard .kcard-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600;line-height:1.25;margin:0}
+.kcard .kcard-meta{display:flex;flex-wrap:nowrap;gap:4px;align-items:center;margin-top:6px;min-height:18px;overflow:hidden}
+.kcard .kcard-summary{margin:6px 0 0;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kcard .card-actions{display:none}
 #ghost{position:fixed;z-index:20;pointer-events:none;opacity:.92;width:min(280px,70vw);box-shadow:0 8px 24px #0003;transform:rotate(1.5deg)}
 .spec-box{width:100%;min-height:220px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
 #spec-panel[hidden]{display:none!important}#spec-panel{margin-top:16px}
 .views button,.tabs button{min-height:44px;padding:10px 14px}
-@media(max-width:1200px){.kanban{grid-template-columns:repeat(3,minmax(140px,1fr))}}
-@media(max-width:900px){.kanban{grid-template-columns:repeat(2,minmax(140px,1fr))}}
-@media(max-width:720px){.kanban{grid-template-columns:minmax(0,1fr)}.chat-form{flex-direction:column}.fl{min-width:0}main{padding:12px 10px 48px}header{align-items:flex-start}}
+.routines-panel{margin:0 0 14px;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--page)}
+.routines-panel h3{margin:0 0 6px;font-size:14px}
+.routines-table{width:100%;font-size:12px}.routines-table th,.routines-table td{padding:8px 8px 8px 0;vertical-align:middle}
+.routines-table .r-actions{display:flex;flex-wrap:wrap;gap:6px}
+.routines-table .r-actions button{min-height:36px;padding:6px 10px;font-size:12px}
+.routines-editor{width:100%;min-height:160px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;margin-top:8px}
+#card-sheet[hidden]{display:none!important}
+#card-sheet{position:fixed;inset:0;z-index:30;display:grid;align-items:end;justify-items:center;background:#0006;padding:12px}
+#card-sheet .sheet{width:min(560px,100%);max-height:min(88vh,720px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px 14px 10px 10px;padding:16px;box-shadow:0 16px 48px #0005}
+#card-sheet .sheet h3{margin:0 0 8px;font-size:18px;line-height:1.3}
+#card-sheet .sheet .sheet-actions{display:flex;flex-wrap:nowrap;gap:6px;margin-top:14px}
+#card-sheet .sheet .sheet-actions button{min-height:40px;flex:1 1 0;font-size:13px;padding:8px 10px}
+@media(max-width:1024px){
+  .board-layout{grid-template-columns:minmax(0,1fr)}
+  .ideas-panel{border:1px solid var(--line);border-radius:8px;padding:0 12px;background:var(--page)}
+  .ideas-panel summary.ideas-toggle{display:flex;justify-content:space-between}
+  .ideas-panel:not([open]) .ideas-body{display:none}
+  .kanban{grid-template-columns:repeat(5,minmax(260px,280px));width:max-content;min-width:0}
+}
+@media(max-width:720px){.chat-form{flex-direction:column}.fl{min-width:0}main{padding:12px 10px 48px}header{align-items:flex-start}.sig-actions .sig-btn .lbl{display:none}.sig-actions .sig-btn{flex:0 0 auto;min-width:40px}}
 </style><script>window.hostTheme=document.documentElement.dataset.theme||'';try{const t=localStorage.getItem('factory-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script></head><body><main>
 <header><h1>Factory cockpit</h1><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div class="views" id="views" role="tablist" aria-label="Cockpit views" hidden><button type="button" data-view="overview" aria-pressed="true">Overview</button><button type="button" data-view="board" aria-pressed="false">Planning board</button></div><select id="fP" aria-label="Project" hidden></select><select id="fM" aria-label="Machine" hidden></select><label><input type="checkbox" id="tests"> Include tests</label><label>Theme <select id="theme"><option value="">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><span id="net" role="status">Connecting</span></div></header>
 <div id="view-overview">
@@ -89,22 +119,39 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 </div>
 <section id="view-board" class="card" hidden>
 <div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:end;margin-bottom:12px">
-  <div><h2>Planning board</h2><p class="mute">Signals (auto-discovered) → To do → Development → Review → Done. Ideas chat still drafts specs. Signals never start runs; auto-discovered cards force --approve-spec.</p></div>
+  <div><h2>Planning board</h2><p class="mute">Signals (auto-discovered) → To do → Development → Review → Done. Tap a card for full detail. Convert a signal with <b>Promote</b> or <b>Spec</b>. Signals never start runs.</p></div>
   <p class="mute" id="boardMeta"></p>
 </div>
-<p class="mute" id="signalRuns" style="margin:0 0 12px"></p>
-<div class="board-layout">
-  <div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between"><h3>Ideas</h3><button type="button" id="ideaNew">New idea</button></div>
-    <div class="idea-list" id="ideaList"></div>
-    <h3 id="ideaTitle">Select or create an idea</h3>
-    <div class="chat" id="ideaChat" aria-live="polite"></div>
-    <form class="chat-form" id="ideaForm"><textarea id="ideaInput" placeholder="Talk through the idea…" aria-label="Idea message"></textarea><button type="submit" id="ideaSend">Send</button></form>
-    <p class="mute" id="ideaErr" role="status" style="margin-top:8px"></p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" id="ideaSpec" disabled>Turn into spec</button></div>
+<section class="routines-panel" id="routinesPanel" aria-label="Signal routines">
+  <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:end">
+    <div><h3>Signal routines</h3><p class="mute" id="routinesMeta" style="margin:0">Named discovery jobs. Run now never starts a factory run.</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" id="routinesValidate">Validate</button>
+      <button type="button" id="routinesEditToggle">Edit YAML</button>
+    </div>
   </div>
+  <div class="scroll" style="margin-top:8px"><table class="routines-table"><thead><tr><th>Routine</th><th>Status</th><th class="n">Div</th><th class="n">Last</th><th>Actions</th></tr></thead><tbody id="routinesBody"></tbody></table></div>
+  <p class="mute" id="signalRuns" style="margin:10px 0 0"></p>
+  <div id="routinesEditorWrap" hidden>
+    <textarea class="routines-editor" id="routinesYaml" aria-label="signals.yaml routines"></textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" id="routinesSave">Save routines</button><span class="mute" id="routinesErr" role="status"></span></div>
+  </div>
+</section>
+<div class="board-layout">
+  <details class="ideas-panel" id="ideasPanel">
+    <summary class="ideas-toggle"><span>Ideas</span><span class="mute">Tap to expand</span></summary>
+    <div class="ideas-body">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-top:4px"><h3 class="desk-ideas-h">Ideas</h3><button type="button" id="ideaNew">New idea</button></div>
+      <div class="idea-list" id="ideaList"></div>
+      <h3 id="ideaTitle">Select or create an idea</h3>
+      <div class="chat" id="ideaChat" aria-live="polite"></div>
+      <form class="chat-form" id="ideaForm"><textarea id="ideaInput" placeholder="Talk through the idea…" aria-label="Idea message"></textarea><button type="submit" id="ideaSend">Send</button></form>
+      <p class="mute" id="ideaErr" role="status" style="margin-top:8px"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" id="ideaSpec" disabled>Turn into spec</button></div>
+    </div>
+  </details>
   <div>
-    <div class="kanban" id="kanban"></div>
+    <div class="kanban-wrap"><div class="kanban" id="kanban"></div></div>
     <section id="spec-panel" class="card gap" hidden>
       <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center"><h3 id="specTitle">Draft spec</h3><button type="button" id="specClose">Close</button></div>
       <p class="mute" id="specHint">Edit the acceptance criteria, then confirm to add a To do card.</p>
@@ -122,7 +169,16 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
   </div>
 </div>
 </section>
-</main><div id="tip"></div>
+</main>
+<div id="card-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet">
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:start"><h3 id="sheetTitle">Signal</h3><button type="button" id="sheetClose" aria-label="Close">Close</button></div>
+    <div id="sheetBody"></div>
+    <div class="sheet-actions" id="sheetActions"></div>
+  </div>
+</div>
+<div id="tip"></div>
+<style>@media(min-width:1025px){.ideas-panel{border:0;padding:0;background:transparent}.ideas-panel summary.ideas-toggle{display:none!important}.ideas-panel .ideas-body{display:block!important}.desk-ideas-h{display:block}details.ideas-panel{display:block}}@media(max-width:1024px){.desk-ideas-h{display:none}}</style>
 <script>
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 
@@ -381,11 +437,83 @@ async function moveCardTo(id,column){
   try{const card=await api(`/api/board/cards/${id}/move`,{column});S.board.cards=(S.board.cards||[]).map(c=>c.id===card.id?{...c,...card}:c);boardDraw();if(column==='development')$('net').textContent='Factory run starting…'}
   catch(err){alert(err.message);boardDraw()}
 }
+function confPct(c){const n=Number(c.confidence);return Number.isFinite(n)?Math.round(n*100)+'%':'';}
+function cardSummary(c,isSig){
+  if(isSig)return String(c.summary||c.specPreview||'').replace(/\s+/g,' ').trim();
+  return String(c.specPreview||runBadge(c)||'').replace(/\s+/g,' ').trim();
+}
+function renderCompactCard(c,col,cols){
+  const isSig=col.id==='signals'||c.fromSignal&&col.id==='signals';
+  const moveCols=cols.filter(x=>x.id!==col.id&&!(col.id==='signals'&&x.id==='development'));
+  const opts=moveCols.map(x=>`<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('');
+  const tags=(c.tags||[]).filter(t=>t&&t!=='auto-discovered').slice(0,2).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
+  const metaBits=[];
+  if(c.routine)metaBits.push(`<span class="tag">${esc(c.routine)}</span>`);
+  else if(c.fromSignal||col.id==='signals')metaBits.push(`<span class="tag">auto</span>`);
+  if(confPct(c))metaBits.push(`<span class="mute">${confPct(c)}</span>`);
+  if(c.hop!=null)metaBits.push(`<span class="mute">h${esc(c.hop)}</span>`);
+  const preview=cardSummary(c,col.id==='signals');
+  const sigBtns=col.id==='signals'?`<div class="sig-actions" onclick="event.stopPropagation()">
+    <button type="button" class="sig-btn" data-sig-promote="${esc(c.id)}" title="Promote to To do"><span class="ico">↑</span><span class="lbl">Promote</span></button>
+    <button type="button" class="sig-btn" data-sig-spec="${esc(c.id)}" title="Turn into spec"><span class="ico">✎</span><span class="lbl">Spec</span></button>
+    <button type="button" class="sig-btn" data-sig-dismiss="${esc(c.id)}" title="Dismiss"><span class="ico">✕</span><span class="lbl">Dismiss</span></button>
+    <div class="sig-more"><button type="button" data-sig-more="${esc(c.id)}" aria-label="More actions" title="Move to…">⋯</button>
+      <div class="menu"><label>Move to… <select class="move-to" data-move="${esc(c.id)}" aria-label="Move ${esc(c.title)}"><option value="">Choose</option>${opts}</select></label></div>
+    </div></div>`:`<div class="sig-actions" onclick="event.stopPropagation()">
+    ${c.runKey?`<button type="button" class="sig-btn" data-open-run="${esc(c.runKey)}"><span class="ico">↗</span><span class="lbl">Run</span></button>`:''}
+    <div class="sig-more"><button type="button" data-sig-more="${esc(c.id)}" aria-label="More actions" title="Move to…">⋯</button>
+      <div class="menu"><label>Move to… <select class="move-to" data-move="${esc(c.id)}" aria-label="Move ${esc(c.title)}"><option value="">Choose</option>${opts}</select></label></div>
+    </div></div>`;
+  return`<article class="kcard${c.startingAt?' busy':''}" data-card="${esc(c.id)}" aria-grabbed="false" tabindex="0" role="button" aria-label="Open ${esc(c.title)}">
+    <p class="kcard-title">${esc(c.title)}</p>
+    <div class="kcard-meta">${tags}${metaBits.join('')}</div>
+    <p class="kcard-summary">${esc(preview||runBadge(c)||' ')}</p>
+    ${sigBtns}
+    ${c.startError?`<p class="mute i bad">${esc(c.startError)}</p>`:''}
+  </article>`;
+}
+function openCardSheet(id){
+  const c=(S.board?.cards||[]).find(x=>x.id===id);if(!c)return;
+  const isSig=c.column==='signals'||c.fromSignal;
+  $('sheetTitle').textContent=c.title||'Card';
+  const hops=(c.hopPath||[]).map(h=>esc(h)).join(' → ')||(c.hop!=null?`hop ${esc(c.hop)}`:'');
+  const evidence=(c.evidence||[]).map(u=>`<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></li>`).join('');
+  $('sheetBody').innerHTML=`
+    <p class="mute">${esc(runBadge(c))}${c.routine?` · routine ${esc(c.routine)}`:''}${c.approveSpec?' · approve-spec':''}${confPct(c)?` · ${confPct(c)}`:''}</p>
+    <p style="margin-top:10px;white-space:pre-wrap">${esc(c.summary||c.specPreview||'')}</p>
+    ${hops?`<p class="mute" style="margin-top:10px"><b>Hop path</b><br>${hops}</p>`:''}
+    ${evidence?`<p class="mute" style="margin-top:10px"><b>Evidence</b></p><ul style="margin:6px 0 0;padding-left:18px;overflow-wrap:anywhere">${evidence}</ul>`:''}
+    ${(c.constitutionArticles||[]).length?`<p class="mute" style="margin-top:10px">Articles: ${(c.constitutionArticles||[]).map(a=>esc(a)).join(', ')}</p>`:''}
+    ${c.specPath?`<p class="mute" style="margin-top:10px"><code>${esc(c.specPath)}</code></p>`:''}`;
+  let acts='';
+  if(c.column==='signals'){
+    acts=`<button type="button" data-sig-promote="${esc(c.id)}">↑ Promote</button>
+      <button type="button" data-sig-spec="${esc(c.id)}">✎ Spec</button>
+      <button type="button" data-sig-dismiss="${esc(c.id)}">✕ Dismiss</button>`;
+  }
+  if(c.runKey)acts+=`<button type="button" data-open-run="${esc(c.runKey)}">Open run</button>`;
+  $('sheetActions').innerHTML=acts||'<p class="mute">Use ⋯ on the card to move it.</p>';
+  $('card-sheet').hidden=false;
+}
+function closeCardSheet(){$('card-sheet').hidden=true}
+function routinesDraw(){
+  const B=S.board||{}, pack=B.signalRoutines||{}, rows=pack.routines||[];
+  if($('routinesMeta'))$('routinesMeta').textContent=(pack.migratedFrom?`Legacy 2.1 config → routine "default". `:'')+`Workdir: ${B.signalsWorkdir||'…'}. Routines never auto-start factory runs.`;
+  if($('routinesBody'))$('routinesBody').innerHTML=rows.map(r=>{
+    const st=r.paused?'Paused':(r.enabled===false?'Disabled':'Active');
+    const last=r.lastRunAt?when(r.lastRunAt):'–';
+    return`<tr data-routine="${esc(r.name)}"><td><b>${esc(r.name)}</b>${r.migratedDefault?' <span class="mute">(migrated)</span>':''}</td><td>${esc(st)}</td><td class="n">${esc(r.divergence)}</td><td class="n">${esc(last)}</td><td><div class="r-actions">
+      <button type="button" data-routine-run="${esc(r.name)}">Run now</button>
+      ${r.paused?`<button type="button" data-routine-resume="${esc(r.name)}">Resume</button>`:`<button type="button" data-routine-pause="${esc(r.name)}">Pause</button>`}
+    </div></td></tr>`;
+  }).join('')||'<tr><td colspan="5" class="mute">No routines yet. Copy signals.example.yaml or save YAML below.</td></tr>';
+  const sruns=B.signalRuns||[];
+  if($('signalRuns'))$('signalRuns').textContent=sruns.length?('Recent runs: '+sruns.slice(0,5).map(r=>`${r.routine||'default'} · ${r.proposed||0} proposed · ${r.pagesFetched!=null?r.pagesFetched+' pages · ':''}hop ${r.hopsReached??'–'} · tokens ${r.tokens||0}${r.cost!=null?' · $'+r.cost:''}${r.stopReason?' · stop:'+r.stopReason:''}${r.durationSeconds!=null?' · '+r.durationSeconds+'s':''}`).join(' · ')):'No signal runs logged yet.';
+}
 function boardDraw(){
   if(CLOUD||!S)return;$('views').hidden=false;const B=S.board||{ideas:[],cards:[],columns:[],claude:false,apiKeyFallback:false};
   $('boardMeta').textContent=(B.claude?'Claude Code on PATH':'Claude Code not found')+(B.apiKeyFallback?' · API key fallback available for ideas/spec':'')+(B.claude?'':' · runs need the CLI');
-  const sruns=B.signalRuns||[];
-  if($('signalRuns'))$('signalRuns').textContent=sruns.length?('Signal runs: '+sruns.slice(0,5).map(r=>`${r.id||'?'} · ${r.proposed||0} proposed · tokens ${r.tokens||0}${r.cost!=null?' · $'+r.cost:''}`).join(' · ')):'No signal runs logged yet. Use /factory signals or wait for the cockpit scheduler.';
+  routinesDraw();
   // Keep the kanban DOM stable while a pointer drag is in progress so the
   // 3s poll cannot wipe the drop-target highlight mid-gesture (iPad).
   if(ptrDrag){$('ideaSpec').disabled=!ideaId||ideaBusy;return}
@@ -393,15 +521,12 @@ function boardDraw(){
   const cols=B.columns||COLS;
   const cards=B.cards||[];
   $('kanban').innerHTML=cols.map(col=>{const xs=cards.filter(c=>c.column===col.id);
-    return`<div class="col" data-col="${esc(col.id)}"><h3>${esc(col.label)} · ${xs.length}</h3>${xs.map(c=>{
-      const isSig=col.id==='signals';
-      const moveCols=cols.filter(x=>x.id!==col.id&&!(isSig&&x.id==='development'));
-      const opts=moveCols.map(x=>`<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('');
-      const tags=(c.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
-      const preview=isSig?((c.summary||'')+(c.evidence&&c.evidence.length?` · evidence: ${c.evidence[0]}`:'')):(c.specPreview||'');
-      const sigBtns=isSig?`<div class="sig-actions"><button type="button" data-sig-promote="${esc(c.id)}">Promote to To do</button><button type="button" data-sig-spec="${esc(c.id)}">Turn into spec</button><button type="button" data-sig-dismiss="${esc(c.id)}">Dismiss</button></div>`:'';
-      return`<article class="kcard${c.startingAt?' busy':''}" data-card="${esc(c.id)}" aria-grabbed="false"><b>${esc(c.title)}</b><div>${tags}</div><p class="mute">${esc(runBadge(c))}${c.runKey?` · run ${c.runKey}`:''}${c.approveSpec?' · approve-spec':''}</p><p class="mute">${esc(String(preview||'').slice(0,140))}</p>${sigBtns}<div class="card-actions">${c.runKey?`<button type="button" class="link" data-open-run="${esc(c.runKey)}">Open run</button>`:''}<label class="mute" style="flex:1 1 140px">Move to… <select class="move-to" data-move="${esc(c.id)}" aria-label="Move ${esc(c.title)} to another column"><option value="">Choose column</option>${opts}</select></label></div>${c.startError?`<p class="mute i bad">${esc(c.startError)}</p>`:''}</article>`}).join('')||`<p class="mute">${col.id==='signals'?'No signals yet.':'Drop a card here.'}</p>`}</div>`}).join('');
+    return`<div class="col" data-col="${esc(col.id)}"><h3>${esc(col.label)} · ${xs.length}</h3>${xs.map(c=>renderCompactCard(c,col,cols)).join('')||`<p class="mute">${col.id==='signals'?'No signals yet.':'Drop a card here.'}</p>`}</div>`}).join('');
   $('ideaSpec').disabled=!ideaId||ideaBusy;
+  // Collapse Ideas by default on narrow screens so the board gets the viewport.
+  const ip=$('ideasPanel');
+  if(ip&&matchMedia('(max-width:1024px)').matches){if(!ip.dataset.userToggle)ip.open=false}
+  else if(ip)ip.open=true;
 }
 async function loadIdea(id){ideaId=id;$('ideaErr').textContent='';$('ideaTitle').textContent='Loading…';boardDraw();
   try{const d=await api(`/api/board/ideas/${id}`);$('ideaTitle').textContent=d.title||'Idea';
@@ -419,21 +544,56 @@ $('specClose')?.addEventListener('click',()=>$('spec-panel').hidden=true);
 $('specConfirm')?.addEventListener('click',async()=>{
   $('specErr').textContent='Saving…';try{const card=await api('/api/board/cards',{title:$('specName').value,spec:$('specText').value,ideaId:draftIdeaId,workdir:$('specWork').value.trim(),rounds:+$('specRounds').value||4,budget:$('specBudget').value.trim(),approveSpec:$('specApprove').checked,stopOnRecurring:$('specRecurring').checked});
     $('spec-panel').hidden=true;$('specErr').textContent='';S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id)];boardDraw()}catch(e){$('specErr').textContent=e.message}});
-$('kanban')?.addEventListener('change',e=>{const s=e.target.closest('select[data-move]');if(!s||!s.value)return;const id=s.dataset.move,column=s.value;s.value='';moveCardTo(id,column)});
-$('kanban')?.addEventListener('click',async e=>{
-  const r=e.target.closest('[data-open-run]');if(r){setView('overview');pick=r.dataset.openRun;draw();$('detail').scrollIntoView({behavior:'smooth'});return}
+async function signalAction(e){
+  const r=e.target.closest('[data-open-run]');if(r){closeCardSheet();setView('overview');pick=r.dataset.openRun;draw();$('detail').scrollIntoView({behavior:'smooth'});return true}
   const promo=e.target.closest('[data-sig-promote]');
-  if(promo){try{const card=await api(`/api/signals/${promo.dataset.sigPromote}/promote`,{});S.board.cards=(S.board.cards||[]).map(c=>c.id===card.id?{...c,...card}:c);boardDraw()}catch(err){alert(err.message)}return}
+  if(promo){try{const card=await api(`/api/signals/${promo.dataset.sigPromote}/promote`,{});S.board.cards=(S.board.cards||[]).map(c=>c.id===card.id?{...c,...card}:c);closeCardSheet();boardDraw()}catch(err){alert(err.message)}return true}
   const spec=e.target.closest('[data-sig-spec]');
-  if(spec){try{$('net').textContent='Drafting spec from signal…';const card=await api(`/api/signals/${spec.dataset.sigSpec}/spec`,{});S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id&&c.id!==spec.dataset.sigSpec)];boardDraw();$('net').textContent='Live'}catch(err){alert(err.message);$('net').textContent='Live'}return}
+  if(spec){try{$('net').textContent='Drafting spec from signal…';const card=await api(`/api/signals/${spec.dataset.sigSpec}/spec`,{});S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id&&c.id!==spec.dataset.sigSpec)];closeCardSheet();boardDraw();$('net').textContent='Live'}catch(err){alert(err.message);$('net').textContent='Live'}return true}
   const dis=e.target.closest('[data-sig-dismiss]');
-  if(dis){const reason=prompt('Dismiss reason (remembered to avoid re-suggesting):');if(reason==null||!String(reason).trim())return;try{await api(`/api/signals/${dis.dataset.sigDismiss}/dismiss`,{reason:String(reason).trim()});S.board.cards=(S.board.cards||[]).filter(c=>c.id!==dis.dataset.sigDismiss);boardDraw()}catch(err){alert(err.message)}}
+  if(dis){const reason=prompt('Dismiss reason (remembered to avoid re-suggesting):');if(reason==null||!String(reason).trim())return true;try{await api(`/api/signals/${dis.dataset.sigDismiss}/dismiss`,{reason:String(reason).trim()});S.board.cards=(S.board.cards||[]).filter(c=>c.id!==dis.dataset.sigDismiss);closeCardSheet();boardDraw()}catch(err){alert(err.message)}return true}
+  return false;
+}
+$('kanban')?.addEventListener('change',e=>{const s=e.target.closest('select[data-move]');if(!s||!s.value)return;const id=s.dataset.move,column=s.value;s.value='';document.querySelectorAll('.sig-more.open').forEach(x=>x.classList.remove('open'));moveCardTo(id,column)});
+let kanbanIgnoreClick=false;
+$('kanban')?.addEventListener('click',async e=>{
+  if(kanbanIgnoreClick){kanbanIgnoreClick=false;return}
+  const more=e.target.closest('[data-sig-more]');
+  if(more){e.stopPropagation();const wrap=more.closest('.sig-more');document.querySelectorAll('.sig-more.open').forEach(x=>{if(x!==wrap)x.classList.remove('open')});wrap.classList.toggle('open');return}
+  if(await signalAction(e))return;
+  if(e.target.closest('button,select,label,a,input,textarea,.sig-actions,.sig-more'))return;
+  const card=e.target.closest('[data-card]');if(card)openCardSheet(card.dataset.card);
+});
+$('card-sheet')?.addEventListener('click',async e=>{
+  if(e.target===$('card-sheet')||e.target.closest('#sheetClose')){closeCardSheet();return}
+  await signalAction(e);
+});
+$('ideasPanel')?.addEventListener('toggle',()=>{if($('ideasPanel'))$('ideasPanel').dataset.userToggle='1'});
+$('routinesPanel')?.addEventListener('click',async e=>{
+  const run=e.target.closest('[data-routine-run]');
+  if(run){try{$('net').textContent='Running routine…';const wd=S.board?.signalsWorkdir||'.';await api(`/api/signals/routines/${encodeURIComponent(run.dataset.routineRun)}/run`,{workdir:wd});const st=await api('/api/state');S=st;S.at=Date.now();boardDraw();$('net').textContent='Live'}catch(err){alert(err.message);$('net').textContent='Live'}return}
+  const pause=e.target.closest('[data-routine-pause]');
+  if(pause){try{const wd=S.board?.signalsWorkdir||'.';await api(`/api/signals/routines/${encodeURIComponent(pause.dataset.routinePause)}/pause`,{workdir:wd});const st=await api('/api/state');S=st;S.at=Date.now();boardDraw()}catch(err){alert(err.message)}return}
+  const resume=e.target.closest('[data-routine-resume]');
+  if(resume){try{const wd=S.board?.signalsWorkdir||'.';await api(`/api/signals/routines/${encodeURIComponent(resume.dataset.routineResume)}/resume`,{workdir:wd});const st=await api('/api/state');S=st;S.at=Date.now();boardDraw()}catch(err){alert(err.message)}}
+});
+$('routinesValidate')?.addEventListener('click',async()=>{try{const wd=S.board?.signalsWorkdir||'.';const out=await api('/api/signals/routines/validate',{workdir:wd});$('routinesErr').textContent=out.errors?.length?out.errors.join('; '):'OK — routines valid'}catch(err){$('routinesErr').textContent=err.message}});
+$('routinesEditToggle')?.addEventListener('click',async()=>{
+  const wrap=$('routinesEditorWrap');wrap.hidden=!wrap.hidden;if(wrap.hidden)return;
+  try{const wd=S.board?.signalsWorkdir||'.';const pack=await api(`/api/signals/routines?workdir=${encodeURIComponent(wd)}&yaml=1`);
+    if(pack.yaml)$('routinesYaml').value=pack.yaml;
+    $('routinesErr').textContent=pack.errors?.length?pack.errors.join('; '):`${(pack.routines||[]).length} routine(s) loaded`;
+  }catch(err){$('routinesErr').textContent=err.message}
+});
+$('routinesSave')?.addEventListener('click',async()=>{
+  try{const wd=S.board?.signalsWorkdir||'.';await api('/api/signals/routines/save',{workdir:wd,yaml:$('routinesYaml').value});
+    const st=await api('/api/state');S=st;S.at=Date.now();boardDraw();$('routinesErr').textContent='Saved'}catch(err){$('routinesErr').textContent=err.message}
 });
 $('kanban')?.addEventListener('pointerdown',e=>{
   if(e.button!=null&&e.button!==0)return;
-  if(e.target.closest('button,select,label,a,input,textarea,.move-to,.card-actions,.sig-actions'))return;
+  if(e.target.closest('button,select,label,a,input,textarea,.move-to,.card-actions,.sig-actions,.sig-more'))return;
   const card=e.target.closest('[data-card]');if(!card||card.classList.contains('busy'))return;
-  ptrDrag={id:card.dataset.card,el:card,x:e.clientX,y:e.clientY,moved:0,active:false,pointerId:e.pointerId};
+  ptrDrag={id:card.dataset.card,el:card,x:e.clientX,y:e.clientY,moved:0,active:false,pointerId:e.pointerId,openOnUp:true};
   try{card.setPointerCapture(e.pointerId)}catch{}
 });
 $('kanban')?.addEventListener('pointermove',e=>{
@@ -454,6 +614,7 @@ $('kanban')?.addEventListener('pointermove',e=>{
 $('kanban')?.addEventListener('pointerup',async e=>{
   if(!ptrDrag||ptrDrag.pointerId!==e.pointerId)return;
   const d=ptrDrag,col=d.active?document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-col]'):null;
+  if(d.active||d.moved>8)kanbanIgnoreClick=true;
   endPtrDrag();
   if(d.active&&col&&col.dataset.col)await moveCardTo(d.id,col.dataset.col);
 });
@@ -488,7 +649,7 @@ async function cloud(){
   for(const c of['runs','lessons'])DB.collection(c).onSnapshot(s=>{got[c]=s.docs.map(d=>({...d.data(),id:d.id}));say('Live · last change at '+new Date().toLocaleTimeString('en'));show()},fail);
   setInterval(()=>document.hidden||show(),5000);
 }
-const BUILD='__BUILD__',typing=()=>!!($('why')?.value||$('ideaInput')?.value||$('specText')?.value||$('specName')?.value);
+const BUILD='__BUILD__',typing=()=>!!($('why')?.value||$('ideaInput')?.value||$('specText')?.value||$('specName')?.value||$('routinesYaml')?.value);
 async function load(){
   try{const r=await fetch('/api/state',{headers:{'X-Token':token}});if(r.status===403)throw new Error('No access. Open the cockpit with the cockpit.py command.');if(!r.ok)throw new Error('The cockpit returned an error.');
     S=await r.json();if(S.build!==BUILD&&!typing()&&!ptrDrag){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw();if(!CLOUD)setView(VIEW)}

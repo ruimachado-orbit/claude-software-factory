@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.2.0 — 2027-01-02
+
+Parametrised signal **routines**, real Claude Code token/cost capture, and a compact tablet/phone Planning board.
+
+### Signal routines
+
+- Multiple named routines in `.factory/signals.yaml` (`seeds`, `comparison`, `divergence` 0–3 with hop paths, `max_duration_seconds`, token/$ budgets, query/page/round caps, `max_autonomy`, cadence, pause).
+- Backward compatible: a 2.1 flat `web`/`test`/`schedule` config loads as routine `default`.
+- CLI: `signals.py routines list|validate|run <name> [--dry-run]`; `/factory signals <routine>`.
+- Cockpit **Signal routines** panel: validate, edit YAML, Run now, Pause/Resume, run history (duration, pages, hops, tokens/cost, drops).
+- Signal cards show routine name, hop path and evidence; **Promote** / **Spec** convert without starting a run.
+- Duration hard-stop keeps partial results. Routines never auto-start factory runs.
+
+### Usage / cost fix
+
+- Web and judge rounds call `claude -p --output-format json` and record `usage` + `total_cost_usd` in the run log; budgets enforce those real numbers (fixes “tokens 0” after successful rounds).
+
+### Planning board UX
+
+- Compact cards (2-line title, one-line summary); tap opens a detail sheet.
+- Signal actions as a single row of small Promote / Spec / Dismiss controls; Move to… in an overflow menu.
+- Columns min-width ~260px with horizontal scroll-snap; Ideas collapses/stacks above the board on narrow viewports.
+
+### Docs & other
+
+- README routine parameter table + GitHub-top-vs-us example; mermaid updated; `docs/releases/v2.2.0.md`; screenshots at ~390px and ~1024px.
+- Tests: config migration, hop enforcement, duration stop, autonomy cap, usage parse, never-auto-start.
+
 ## 2.1.0 — 2027-01-02
 
 Controlled improvement signals and a human-owned project constitution. Discovery never starts a run; auto-discovered work always forces `--approve-spec`.

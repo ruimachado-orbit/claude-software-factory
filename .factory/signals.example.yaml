@@ -1,40 +1,96 @@
-# Copy to signals.yaml and edit. Validated by: python3 skills/factory/signals.py validate-config
-# Web rounds use the local Claude Code web search/fetch tools (no new API keys).
+# Copy to signals.yaml and edit.
+# Factory 2.2: named routines. A 2.1 flat web/test/schedule file still loads as
+# routine "default" automatically.
+# Validate with: python3 skills/factory/signals.py validate-config
+# List / run: python3 skills/factory/signals.py routines list|run <name>
 
 enabled: true
-schedule:
-  cron: "0 9 * * 1"
-  cockpit_interval_seconds: 86400
 
-web:
-  enabled: true
-  max_rounds: 1
-  max_queries_per_round: 8
-  max_pages_per_round: 12
-  token_budget: 50000
-  usd_budget: null
-  domain_allowlist:
-    - github.com
-    - docs.anthropic.com
-  domain_denylist: []
-  github_trending:
-    languages: [python, javascript]
-    topics: [developer-tools, agents]
-  watch_repos:
-    - anthropics/claude-code
-  accounts: []
-  competitors: []
-  keywords:
-    - "spec driven development"
-    - "acceptance tests agent"
+routines:
+  github-top-vs-us:
+    enabled: true
+    paused: false
+    cadence:
+      cron: "0 9 * * 1"
+      interval_seconds: 86400
+    seeds:
+      github_trending:
+        languages: [python, javascript]
+        topics: [developer-tools, agents]
+      github_top_repos:
+        languages: [python]
+        topics: [developer-tools]
+        min_stars: 5000
+        window: month
+      watch_repos:
+        - anthropics/claude-code
+      accounts: []
+      competitors: []
+      urls: []
+      keywords:
+        - "spec driven development"
+        - "acceptance tests agent"
+    comparison:
+      target: self
+    divergence: 1
+    max_duration_seconds: 1200
+    token_budget: 50000
+    usd_budget: null
+    max_rounds: 1
+    max_queries_per_round: 8
+    max_pages_per_round: 12
+    max_autonomy: 2
+    domain_allowlist:
+      - github.com
+      - docs.anthropic.com
+    domain_denylist: []
+    web_enabled: true
+    test:
+      enabled: false
+      functional: []
+      non_functional: []
+      behavioural: []
 
-test:
-  enabled: true
-  functional:
-    - command: "python3 -m unittest discover -s skills/factory/tests -q"
-      name: unit
-  non_functional:
-    - command: "python3 skills/factory/evals/evals.py check"
-      name: grader-integrity
-      kind: cost
-  behavioural: []
+  product-tests:
+    enabled: true
+    paused: false
+    cadence:
+      cron: "0 */6 * * *"
+      interval_seconds: 21600
+    seeds:
+      github_trending:
+        languages: []
+        topics: []
+      github_top_repos:
+        languages: []
+        topics: []
+        min_stars: 1000
+        window: month
+      watch_repos: []
+      accounts: []
+      competitors: []
+      urls: []
+      keywords: []
+    comparison:
+      target: self
+    divergence: 0
+    max_duration_seconds: 600
+    token_budget: 10000
+    usd_budget: null
+    max_rounds: 1
+    max_queries_per_round: 4
+    max_pages_per_round: 6
+    max_autonomy: 1
+    domain_allowlist: []
+    domain_denylist: []
+    web_enabled: false
+    test:
+      enabled: true
+      functional:
+        - command: "python3 -m unittest discover -s skills/factory/tests -q"
+          name: unit
+      non_functional:
+        - command: "python3 skills/factory/evals/evals.py check"
+          name: grader-integrity
+          kind: cost
+      behavioural: []

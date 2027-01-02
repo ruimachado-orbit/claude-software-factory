@@ -1,8 +1,8 @@
 {
   "name": "factory",
   "displayName": "Factory",
-  "version": "2.1.0",
-  "description": "Spec-driven software factory for Claude Code: plan, build, cross-model review, evals, and a local cockpit.",
+  "version": "2.2.0",
+  "description": "Spec-driven software factory for Claude Code: plan, build, cross-model review, evals, signal routines, and a local cockpit.",
   "author": {
     "name": "Rui Machado / Maio Labs"
   },

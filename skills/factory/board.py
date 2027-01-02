@@ -145,15 +145,110 @@ def find_claude():
     return None
 
 
-def call_claude_print(prompt, cwd=None, system=None, timeout=180):
-    """Talk to the local Claude Code CLI (`claude -p`). Raises RuntimeError on failure."""
+def _sum_usage_tokens(usage):
+    """Sum Claude Code / Anthropic usage dict into a single token count."""
+    if not isinstance(usage, dict):
+        return 0
+    keys = (
+        "input_tokens", "output_tokens",
+        "cache_creation_input_tokens", "cache_read_input_tokens",
+        "cache_creation_ephemeral_5m_input_tokens",
+        "cache_creation_ephemeral_1h_input_tokens",
+    )
+    total = 0
+    for k in keys:
+        try:
+            total += int(usage.get(k) or 0)
+        except (TypeError, ValueError):
+            pass
+    # Nested cache_creation block (Claude Code sometimes nests 1h/5m counts).
+    nested = usage.get("cache_creation")
+    if isinstance(nested, dict):
+        for k, v in nested.items():
+            if "token" in str(k):
+                try:
+                    total += int(v or 0)
+                except (TypeError, ValueError):
+                    pass
+    return total
+
+
+def parse_claude_json_result(raw):
+    """Extract text + usage + cost from `claude -p --output-format json` stdout.
+
+    Accepts a single result object or the last JSON object in a stream-json dump.
+    Returns dict: text, tokens, cost (float|None), usage (dict|None), raw_result.
+    """
+    text_out, tokens, cost, usage, raw_result = "", 0, None, None, None
+    blob = (raw or "").strip()
+    if not blob:
+        return {"text": "", "tokens": 0, "cost": None, "usage": None, "raw_result": None}
+
+    candidates = []
+    try:
+        candidates.append(json.loads(blob))
+    except ValueError:
+        # stream-json / multiple objects: take the last parseable object with usage or result.
+        for line in blob.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                candidates.append(json.loads(line))
+            except ValueError:
+                continue
+        if not candidates:
+            m = re.search(r"\{[\s\S]*\}", blob)
+            if m:
+                try:
+                    candidates.append(json.loads(m.group(0)))
+                except ValueError:
+                    pass
+
+    for obj in reversed(candidates):
+        if not isinstance(obj, dict):
+            continue
+        raw_result = obj
+        if obj.get("type") in (None, "result") or "result" in obj or "usage" in obj or "total_cost_usd" in obj:
+            if isinstance(obj.get("result"), str):
+                text_out = obj["result"]
+            elif isinstance(obj.get("result"), dict) and isinstance(obj["result"].get("content"), str):
+                text_out = obj["result"]["content"]
+            elif isinstance(obj.get("content"), str):
+                text_out = obj["content"]
+            usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else usage
+            if obj.get("total_cost_usd") is not None:
+                try:
+                    cost = float(obj["total_cost_usd"])
+                except (TypeError, ValueError):
+                    pass
+            if usage:
+                tokens = _sum_usage_tokens(usage)
+            if text_out or tokens or cost is not None:
+                break
+
+    if not text_out and not tokens and cost is None:
+        # Not JSON usage output — treat whole stdout as plain text (compat).
+        text_out = blob
+    return {"text": (text_out or "").strip(), "tokens": int(tokens or 0), "cost": cost,
+            "usage": usage, "raw_result": raw_result}
+
+
+def call_claude_print(prompt, cwd=None, system=None, timeout=180, with_usage=False):
+    """Talk to the local Claude Code CLI (`claude -p`). Raises RuntimeError on failure.
+
+    When with_usage is True, uses `--output-format json` and returns
+    {"text", "tokens", "cost", "usage"} so callers can enforce budgets. Otherwise
+    returns the reply text string (backward compatible).
+    """
     binary = find_claude()
     if not binary:
         raise RuntimeError(
             "Claude Code is not on PATH. Install it, or set FACTORY_CLAUDE_BIN, "
             "or set ANTHROPIC_API_KEY for the optional HTTP fallback (ideas/spec only)."
         )
-    cmd = [binary, "-p", "--output-format", "text"]
+    fmt = "json" if with_usage else "text"
+    cmd = [binary, "-p", "--output-format", fmt]
     if system:
         cmd.extend(["--append-system-prompt", system])
     # Ideas and draft specs are conversational; tools are not required for chat.
@@ -169,10 +264,15 @@ def call_claude_print(prompt, cwd=None, system=None, timeout=180):
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "claude failed").strip()[:800]
         raise RuntimeError(err or f"claude exited {proc.returncode}")
-    text = (proc.stdout or "").strip()
-    if not text:
+    raw = (proc.stdout or "").strip()
+    if not raw:
         raise RuntimeError("Claude Code returned an empty reply")
-    return text
+    if not with_usage:
+        return raw
+    parsed = parse_claude_json_result(raw)
+    if not parsed["text"]:
+        raise RuntimeError("Claude Code returned an empty reply")
+    return parsed
 
 
 def call_anthropic_http(prompt, system=None, history=None, timeout=120):
