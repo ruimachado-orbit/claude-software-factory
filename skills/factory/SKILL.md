@@ -1,7 +1,7 @@
 ---
 name: factory
 description: Autonomous spec-driven production loop. Opus writes the spec, plans and reviews, Sonnet implements and validates, and the loop repeats until every acceptance criterion passes, for code, documents, research, data or any other deliverable.
-argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--no-breaker] [--land] [--ship] [--ship --dry-run] | signals [routine] | constitution init"
+argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--no-breaker] [--land] [--ship] [--ship --dry-run] | cockpit | cockpit stop | evals | evals --ab <old> <new> | signals [routine] [--source web|test|all] [--dry-run] | constitution init [--draft] [--force] | constitution show | constitution check"
 disable-model-invocation: true
 ---
 
@@ -16,7 +16,7 @@ You are the main agent: you frame the job, launch the loop, and own the final ve
 If the request is `cockpit`, first refresh the memory it shows if a memory artifact is configured (`FACTORY_ARTIFACT_SLUG`) and can be reached: `db_list` both collections as in step 4 and run `metrics.py snapshot`. Then run `python3 ${CLAUDE_SKILL_DIR}/cockpit.py`, which opens the dashboard in the browser, give the user the address it prints and stop there: no agents, no metrics. The cockpit Overview is read-only aside from delivery verdicts; the Planning board tab can chat locally, draft specs, review **Signals**, and start a `/factory` run when a card moves to Development (via the Claude Code CLI on this machine). Signals never start runs by themselves. For `cockpit stop`, run it with `--stop` instead.
 
 If the request starts with `signals`, run the signals helper instead of the production loop:
-- bare `signals` / `signals run` → `python3 ${CLAUDE_SKILL_DIR}/signals.py run --workdir "<project root>"` (optional `--source web|test|all`, `--dry-run`)
+- bare `signals` / `signals run` → `python3 ${CLAUDE_SKILL_DIR}/signals.py run --workdir "<project root>"` (optional `--source web|test|all`, `--dry-run`; `--workdir` may also come before the subcommand)
 - `signals <routine-name>` → `python3 ${CLAUDE_SKILL_DIR}/signals.py run --workdir "<project root>" --routine <routine-name>` (optional `--dry-run` / `--source`)
 - `signals routines list|validate|run <name>` → the matching `signals.py routines …` subcommand
 - `signals validate-config` → `signals.py validate-config --workdir ...`
@@ -25,7 +25,7 @@ If the request starts with `signals`, run the signals helper instead of the prod
 Print the JSON result, remind the user that proposed cards land in the Planning board **Signals** column, show routine/hop evidence there, and never auto-start, and stop.
 
 If the request starts with `constitution`, run the constitution helper:
-- `constitution init` → `python3 ${CLAUDE_SKILL_DIR}/constitution.py init --workdir "<project root>"` (optional `--draft` to seed notes from README, `--force` to replace)
+- `constitution init` → `python3 ${CLAUDE_SKILL_DIR}/constitution.py init --workdir "<project root>"` (optional `--draft` to seed notes from README, `--force` to replace; `--workdir` may also come before the subcommand)
 - `constitution show` / `constitution check --text <file>` as asked
 Never edit an existing constitution except when the user explicitly passed `--force` to `init`. The factory must not amend constitutions during a normal run. Import from `.specify/` happens automatically when `.factory/constitution.md` is missing.
 
@@ -149,12 +149,12 @@ Then learn from the run, before replying:
 1. **Judge the lessons that were used.** Only when `FACTORY_ARTIFACT_SLUG` is set. Work out which applied from `history` and the result. `wins` +1 when a lesson applied and the problem it warns about did not occur; `losses` +1 when it was followed and the problem occurred anyway, or it caused a defect. No change when it did not apply. Set `status: "retired"` once `losses` is at least 2 and exceeds `wins`. Read the document first and pass its `version` as `ifVersion`.
 2. **Write new lessons**, at most 3 and usually none, and only when `FACTORY_ARTIFACT_SLUG` is set. The evidence is in `history`: a defect and the fix after which it passed. Keep one only if it would change how a different job is done. If an existing lesson says the same thing, count a win or sharpen it instead of adding another. Document `lessons/<short-slug>`:
    `{"ontology": "dev-v1", "rule": what to do, "when": the situation it applies to, "evidence": what failed and what fixed it, "tags": [...], "wins": 0, "losses": 0, "status": "active", "appliesTo": {"stages": [...], "languages": [...], "kinds": [...]}, "evidenceRefs": ["runs/<first 15 characters of this run id>"], "createdAt": <epoch seconds>}`. The memory graph follows the development ontology in `ontology/dev-v1.json`: a lesson links to its topics, the runs it was learned in or used in, the runs or findings it cites as evidence, and the check that enforces it (`enforcedAs`). `evidenceRefs` holds artifact-safe ids only, never titles, paths or quoted work. Use the tag `general` only for one that applies to every kind of work. Write it in the user's language.
-   The user's own rejections are the strongest evidence. Read `~/.claude/factory/verdicts.json` if it exists: for each rejection newer than the last lessons, check whether a lesson covers it, and write one if not.
+   The user's own rejections are the strongest evidence. Read `$FACTORY_HOME/verdicts.json` if it exists (default `$CLAUDE_CONFIG_DIR/factory` or `~/.claude/factory`): for each rejection newer than the last lessons, check whether a lesson covers it, and write one if not.
 3. **Save the run** only when `FACTORY_ARTIFACT_SLUG` is set: `db_write`, op `set`, using exactly the `path` and `data` this prints, and as `ifVersion` the version from the write at the start (or from `db_get`, if the document exists):
    `python3 ${CLAUDE_SKILL_DIR}/metrics.py export <id> --used <lesson ids> --learned <lesson ids>`
    Then `db_list` both collections (`lessons` and `runs`, `limit: 1000`, `as_file: true`) and run `python3 ${CLAUDE_SKILL_DIR}/metrics.py snapshot <lessons-file> <runs-file>`, which refreshes the memory graph in the cockpit. Last, `metrics.py sync <runs-file>` prints the `ops` for earlier runs of this machine that ended without being reported: if the list is not empty, pass it to `db_write` as it is. If the slug is unset, skip this step.
 4. **Project facts** go in `<workdir>/specs/memory.md`, short and dated, and only facts or traps that the code does not show. **Decisions** taken during the run go, short and dated, in the decision file they belong to: design choices in `specs/design-principles.md`, priorities in `specs/project-goals.md`, how something was tested in `specs/empirical-research.md`. Create the file if a decision belongs there and it does not exist. Never write client, person or company names there beyond the project itself.
-5. **Lessons that became checks.** Look at the lessons snapshot (`~/.claude/factory/memory/lessons.json`). For each active lesson with `wins` of 3 or more and more wins than losses, propose in the reply turning it into a check in the project: a test, a lint rule or a type, whichever a machine can run. Do not add the check unless the user agrees. Once the check exists, set the lesson's `status` to `"enforced"` and `enforcedAs` to the check, with `db_write` when `FACTORY_ARTIFACT_SLUG` is set, so that it leaves the prompt and the machine enforces it.
+5. **Lessons that became checks.** Look at the lessons snapshot (`$FACTORY_HOME/memory/lessons.json`; default `$CLAUDE_CONFIG_DIR/factory` or `~/.claude/factory`). For each active lesson with `wins` of 3 or more and more wins than losses, propose in the reply turning it into a check in the project: a test, a lint rule or a type, whichever a machine can run. Do not add the check unless the user agrees. Once the check exists, set the lesson's `status` to `"enforced"` and `enforcedAs` to the check, with `db_write` when `FACTORY_ARTIFACT_SLUG` is set, so that it leaves the prompt and the machine enforces it.
 
 Only write to the shared artifact when `FACTORY_ARTIFACT_SLUG` is set and the user has opted in. `metrics.py export` sends generalised lessons and metrics. The `machine` field is a local anonymous id unless `FACTORY_MACHINE_NAME` is set. The `project` field is the neutral value `project` unless `FACTORY_SEND_PROJECT_NAME` is set. Never send the machine hostname. Never write any other client, person or company name, a run title, a path, code, figures or quoted content from the job to the artifact; what cannot be generalised stays in the project. Never share the artifact.
 
@@ -177,6 +177,7 @@ The lander is the single integrator. Each session's change is a branch or commit
 ```
 python3 ${CLAUDE_SKILL_DIR}/lander.py add <branch-or-commit> --title "<short title>" --session "<session>" --repo "<workdir>"
 python3 ${CLAUDE_SKILL_DIR}/lander.py land --check "<the project's checks>" --repo "<workdir>"
+# Optional: --no-factory-gates, --no-evals-gate, --gates "CMD"
 ```
 
 It works in a temporary worktree, takes at most 3 changes at a time, and on each exact combined batch commit runs (1) the user `--check`, (2) locked acceptance tests when `criteria-lock.json` is present, and (3) `evals.py gate` (disable with `--no-evals-gate` or all factory gates with `--no-factory-gates`). That catches two changes that pass alone but break together. When a batch fails it splits in half until it finds the broken change. The broken change is returned to its session (`returned`) and the rest are landed by fast-forward. It refuses to move a branch that is checked out with uncommitted work. Add `--push` only if the request explicitly asks to push. Report what landed and what was returned, and why.

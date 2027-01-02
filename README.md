@@ -195,6 +195,9 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 | `--no-assumption-check` | check is on | Skip checking the assumptions against the code before planning |
 | `--no-breaker` | breaker is on | Skip the adversarial breaker in Validate |
 | `--land` | off | Integrate queued changes in a temporary worktree; factory gates run unless disabled |
+| `--no-factory-gates` | gates on | With land, skip locked acceptance tests and the evals gate |
+| `--no-evals-gate` | evals gate on | With land, keep locked tests and skip `evals.py gate` |
+| `--gates "CMD"` | unset | With land, add extra checks on the batch commit |
 | `--ship` | off | After acceptance (and after `--land` when both are set), run the ship pipeline |
 | `--dry-run` | off | With `--ship`, print the planned PR/CI/deploy/smoke steps without pushing, merging, or deploying |
 
@@ -216,7 +219,7 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 
 `/factory cockpit` starts a local dashboard and prints its address. The page needs the token in that address. The Overview shows runs, phases, cost, lead time, lessons, evals, the lander queue, and recent ship attempts. Delivery verdicts are written there. The **Planning board** tab can also write ideas/cards under `$FACTORY_HOME/board` and start a local Claude Code `/factory` run when you move a card to Development.
 
-Runtime data lives in `~/.claude/factory` (or `$FACTORY_HOME`): run records, a local memory snapshot, verdicts, the planning board, and the cockpit token. The token is created on first start with mode 600. Do not copy it between machines.
+Runtime data lives in `$FACTORY_HOME`, else `$CLAUDE_CONFIG_DIR/factory`, else `~/.claude/factory`: run records, a local memory snapshot, verdicts, the planning board, and the cockpit token. The token is created on first start with mode 600. Do not copy it between machines.
 
 `skills/factory/cloud/index.html` is the shared dashboard page for a Claude artifact you own. Rebuild it with `python3 skills/factory/cockpit.py --cloud` after changing `cockpit.html`.
 
@@ -252,16 +255,16 @@ Where the data lives:
 | Session transcripts and workflow launches | `$CLAUDE_CONFIG_DIR/projects/*/*.jsonl` (default `~/.claude`) |
 | Per-agent transcripts and the workflow journal | `$CLAUDE_CONFIG_DIR/projects/*/<session>/subagents/workflows/<run-id>/` |
 | Final workflow result and timings | `$CLAUDE_CONFIG_DIR/projects/*/<session>/workflows/<run-id>.json` |
-| Run records, verdicts, memory snapshot, evals, lander queue, cockpit token | `$FACTORY_HOME` (default `~/.claude/factory`) |
+| Run records, verdicts, memory snapshot, evals, lander queue, cockpit token | `$FACTORY_HOME` (default `$CLAUDE_CONFIG_DIR/factory`, else `~/.claude/factory`) |
 | Claude notes | `$CLAUDE_CONFIG_DIR/projects/*/memory/*.md` |
 
 HTTP endpoints, all on `127.0.0.1` only:
 
 | Endpoint | Auth | What it does |
 |---|---|---|
-| `GET /` | none | Serves `cockpit.html` |
-| `GET /ping` | none | Returns `"factory-cockpit"` so the starter can see the server is up |
-| `GET /api/state` | `X-Token` | Current runs, evals, memory graph, and the version-1.4 extras |
+| `GET /` | Host check | Serves `cockpit.html` |
+| `GET /ping` | Host check | Returns `"factory-cockpit"` so the starter can see the server is up |
+| `GET /api/state` | `X-Token` | Current runs, evals, memory graph, breaker/ship extras, and the planning board |
 | `GET /api/step/<run-id>/<agent-id>` | `X-Token` | Last 300 steps and the agent result |
 | `POST /api/verdict` | `X-Token` | Stores or clears a delivery verdict |
 | `GET /api/board/ideas/<id>` | `X-Token` | Idea chat history |
@@ -270,6 +273,9 @@ HTTP endpoints, all on `127.0.0.1` only:
 | `POST /api/board/ideas/<id>/spec` | `X-Token` | Draft a factory-format spec from the idea |
 | `POST /api/board/cards` | `X-Token` | Confirm a spec and add a To do card |
 | `POST /api/board/cards/<id>/move` | `X-Token` | Move a card (Development starts a run; Signals → Development is refused) |
+| `GET /api/board/cards/<id>` | `X-Token` | Read one planning-board card |
+| `POST /api/board/cards/<id>` | `X-Token` | Update a card's fields |
+| `POST /api/board/cards/<id>/link` | `X-Token` | Link a card to a cockpit run key |
 | `GET /api/board/cards/<id>/spec` | `X-Token` | Read a card's spec markdown |
 | `GET /api/signals/runs` | `X-Token` | Recent signal rounds (tokens/cost, pages, hops, duration) |
 | `GET /api/signals/routines` | `X-Token` | List routines (`?workdir=&yaml=1` for editable YAML) |
@@ -284,7 +290,7 @@ HTTP endpoints, all on `127.0.0.1` only:
 | `POST /api/signals/<card>/promote` | `X-Token` | Promote Signals → To do (`--approve-spec` forced) |
 | `POST /api/signals/<card>/spec` | `X-Token` | Turn a signal into a spec card in To do |
 
-The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. The server binds to `127.0.0.1` only. Requests must present host `127.0.0.1` / `localhost`, or a host listed in `FACTORY_TRUSTED_ORIGINS` (for Tailscale Serve and similar reverse proxies). Mutating calls that send an `Origin` header must match that same trusted set. Overview stays observational aside from verdicts; the planning board is the path that can start a local run.
+The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. The server binds to `127.0.0.1` only. Every request, including `GET /` and `GET /ping`, must present host `127.0.0.1` / `localhost`, or a host listed in `FACTORY_TRUSTED_ORIGINS` (for Tailscale Serve and similar reverse proxies). `/ping` stays tokenless. Mutating calls that send an `Origin` header must match that same trusted set. Overview stays observational aside from verdicts; the planning board is the path that can start a local run.
 
 #### Open the cockpit from another device with Tailscale
 
@@ -402,9 +408,10 @@ While `/factory cockpit` is running, a background tick runs due **routines** whe
 /factory signals github-top-vs-us
 /factory signals --source test --dry-run
 python3 skills/factory/signals.py routines list --workdir .
-python3 skills/factory/signals.py routines validate --workdir .
+python3 skills/factory/signals.py --workdir . routines validate
 python3 skills/factory/signals.py routines run github-top-vs-us --dry-run --workdir .
 python3 skills/factory/signals.py validate-config --workdir .
+# `--workdir` is accepted before or after the subcommand.
 ```
 
 ### Constitution
@@ -419,7 +426,8 @@ Every signal and every spec must cite the articles it respects (for example `Art
 /factory constitution init
 /factory constitution init --draft          # seed notes from README for you to edit
 python3 skills/factory/constitution.py show --workdir .
-python3 skills/factory/constitution.py check --workdir . --text path/to/spec.md
+python3 skills/factory/constitution.py --workdir . check --text path/to/spec.md
+# `--workdir` is accepted before or after the subcommand.
 ```
 
 This repository’s own constitution at `.factory/constitution.md` is the reference example. A generic template is at `skills/factory/templates/constitution.md`.
@@ -504,7 +512,7 @@ A planning-board card in **Shipping** follows an in-flight attempt. Success move
 
 ### Evals
 
-`/factory evals` runs a fixed task set. `python3 skills/factory/evals/evals.py check` proves the graders without launching agents. Each trial is a full factory run and uses model budget. `--ab` compares two factory versions on the same tasks with blind labels; the new version stays only if it wins.
+`/factory evals` runs a fixed task set. `python3 skills/factory/evals/evals.py gate --min-pass-rate 1.0` (CI) proves the graders without launching agents; `evals.py check` still exists and does the same grader proof. Each trial is a full factory run and uses model budget. `--ab` compares two factory versions on the same tasks with blind labels; the new version stays only if it wins.
 
 See `skills/factory/evals/README.md`.
 
@@ -515,7 +523,7 @@ None of these values are secrets. Do not put API keys in this repository.
 | Variable | Default | Purpose |
 |---|---|---|
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code config directory |
-| `FACTORY_HOME` | `~/.claude/factory` | Run records, verdicts, cockpit token, evals, lander queue |
+| `FACTORY_HOME` | `$CLAUDE_CONFIG_DIR/factory` or `~/.claude/factory` | Run records, verdicts, cockpit token, evals, lander queue |
 | `FACTORY_PORT` | `8787` | Local cockpit port (always bound to `127.0.0.1`) |
 | `FACTORY_TRUSTED_ORIGINS` | unset | Comma-separated extra Host/Origin values allowed for the cockpit (e.g. `https://mybox.tailXXXX.ts.net`). Loopback stays allowed. |
 | `FACTORY_CLAUDE_BIN` | unset | Absolute path to the Claude Code CLI if it is not on `PATH` |
