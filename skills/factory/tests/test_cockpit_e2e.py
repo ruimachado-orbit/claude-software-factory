@@ -104,6 +104,140 @@ class CockpitServerTest(unittest.TestCase):
         self.assertIn("run:'Runs'", page)
         self.assertIn("ontology:{id:'dev-v1'}", page)
         self.assertIn("enforced by", page)
+        self.assertIn("move-to", page)
+        self.assertIn("pointerdown", page)
+        self.assertIn("FACTORY_TRUSTED_ORIGINS", (FACTORY / "cockpit.py").read_text(encoding="utf-8"))
+
+    def test_rejects_foreign_host(self):
+        code, _ = call(self.base + "/api/state", headers={**self.auth(), "Host": "evil.example"})
+        self.assertEqual(code, 403)
+
+    def test_rejects_foreign_origin_on_mutate(self):
+        body = json.dumps({"key": "nope", "verdict": None, "category": "", "reason": ""}).encode()
+        code, _ = call(
+            self.base + "/api/verdict",
+            headers={**self.auth(), "Content-Type": "application/json", "Origin": "https://evil.example"},
+            data=body,
+        )
+        self.assertEqual(code, 403)
+
+    def test_accepts_loopback_origin_on_mutate(self):
+        state = json.loads(call(self.base + "/api/state", headers=self.auth())[1])
+        key = state["runs"][0]["key"]
+        body = json.dumps({"key": key, "verdict": "rejected", "category": "wrong", "reason": "origin ok"}).encode()
+        code, _ = call(
+            self.base + "/api/verdict",
+            headers={
+                **self.auth(),
+                "Content-Type": "application/json",
+                "Origin": f"http://127.0.0.1:{self.port}",
+            },
+            data=body,
+        )
+        self.assertEqual(code, 200)
+
+
+class TrustedOriginsTest(unittest.TestCase):
+    """FACTORY_TRUSTED_ORIGINS allows Tailscale Serve Host/Origin without disabling checks."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.paths = fixture.build(cls.tmp.name)
+        cls.port = free_port()
+        cls.env = base_env(cls.paths, cls.port)
+        cls.env["FACTORY_TRUSTED_ORIGINS"] = "https://pad.tail1234.ts.net,other-host.example.com"
+        cls.proc = subprocess.Popen(
+            [sys.executable, "-B", str(FACTORY / "cockpit.py"), "--serve"],
+            env=cls.env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        cls.base = f"http://127.0.0.1:{cls.port}"
+        for _ in range(60):
+            try:
+                if call(cls.base + "/ping")[1] == b'"factory-cockpit"':
+                    break
+            except OSError:
+                pass
+            time.sleep(0.1)
+        else:
+            cls.proc.terminate()
+            raise RuntimeError("trusted-origins cockpit did not start: " + cls.proc.stderr.read().decode())
+        call(cls.base + "/api/state")
+        cls.token = (cls.paths["home"] / "cockpit.token").read_text().strip()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(timeout=5)
+        cls.proc.stderr.close()
+        cls.tmp.cleanup()
+
+    def auth(self, **extra):
+        return {"X-Token": self.token, **extra}
+
+    def test_trusted_tailscale_host(self):
+        code, body = call(
+            self.base + "/api/state",
+            headers=self.auth(Host="pad.tail1234.ts.net"),
+        )
+        self.assertEqual(code, 200)
+        self.assertIn(b'"runs"', body)
+
+    def test_trusted_origin_mutate(self):
+        state = json.loads(call(self.base + "/api/state", headers=self.auth())[1])
+        key = state["runs"][0]["key"]
+        body = json.dumps({"key": key, "verdict": "accepted", "category": "", "reason": "via tailscale"}).encode()
+        code, _ = call(
+            self.base + "/api/verdict",
+            headers=self.auth(
+                **{
+                    "Content-Type": "application/json",
+                    "Host": "pad.tail1234.ts.net",
+                    "Origin": "https://pad.tail1234.ts.net",
+                }
+            ),
+            data=body,
+        )
+        self.assertEqual(code, 200)
+
+    def test_unlisted_host_still_forbidden(self):
+        code, _ = call(self.base + "/api/state", headers=self.auth(Host="not-trusted.example"))
+        self.assertEqual(code, 403)
+
+
+class HostOriginUnitTest(unittest.TestCase):
+    def setUp(self):
+        self._prev = os.environ.get("FACTORY_TRUSTED_ORIGINS")
+        os.environ["FACTORY_TRUSTED_ORIGINS"] = "https://desk.tail.ts.net,alias.example:8443"
+        # Import after env so helpers see the value at call time (they read env each call).
+        if str(FACTORY) not in sys.path:
+            sys.path.insert(0, str(FACTORY))
+        import cockpit as cockpit_mod
+        self.cockpit = cockpit_mod
+
+    def tearDown(self):
+        if self._prev is None:
+            os.environ.pop("FACTORY_TRUSTED_ORIGINS", None)
+        else:
+            os.environ["FACTORY_TRUSTED_ORIGINS"] = self._prev
+
+    def test_host_allowed_variants(self):
+        h = self.cockpit.host_allowed
+        self.assertTrue(h("127.0.0.1"))
+        self.assertTrue(h("localhost:8787"))
+        self.assertTrue(h("desk.tail.ts.net"))
+        self.assertTrue(h("desk.tail.ts.net:443"))
+        self.assertTrue(h("alias.example:8443"))
+        self.assertTrue(h("alias.example"))  # bare host is registered alongside host:port
+        self.assertFalse(h("phish.example"))
+
+    def test_origin_allowed(self):
+        o = self.cockpit.origin_allowed
+        self.assertTrue(o("", "127.0.0.1:8787"))
+        self.assertTrue(o("https://desk.tail.ts.net", "desk.tail.ts.net"))
+        self.assertFalse(o("https://phish.example", "desk.tail.ts.net"))
 
 
 class MetricsTest(unittest.TestCase):

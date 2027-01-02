@@ -8,12 +8,17 @@
   cockpit.py --watch ID    one JSON line for each phase change of a run, for the shared dashboard; ends with the launch
   cockpit.py --cloud       rebuild cloud/index.html, the shared dashboard, from cockpit.html
 
-It listens on this machine only and needs the token in the address. It never controls an agent:
-the only thing it writes is your verdict on a delivery (~/.claude/factory/verdicts.json).
+It binds to 127.0.0.1 only and needs the token in the address. Set FACTORY_TRUSTED_ORIGINS
+(comma-separated hosts or origins) when opening it through Tailscale Serve or another
+reverse proxy. Besides your delivery verdict, the planning board may write ideas/cards
+under FACTORY_HOME/board and can start a local Claude Code `/factory` run when a card
+moves to Development.
 """
 import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
 from datetime import datetime
 import ontology
+
+import board
 
 CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
 HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
@@ -236,6 +241,10 @@ def launch(session, run_id, info, alive, now):
             "blocked": result.get("blockedOnUser", []) + result.get("specProblems", []),
             "assumptionCheck": result.get("assumptionCheck") or (checked or {}).get("checks", []),
             "recurrences": result.get("recurrences", []), "escalation": result.get("escalation"),
+            "specDiagnosis": result.get("specDiagnosis"), "criterionFlags": result.get("criterionFlags") or [],
+            "criteriaLock": result.get("criteriaLock"), "lockViolation": result.get("lockViolation"),
+            "criterionCosts": result.get("criterionCosts") or [], "budget": result.get("budget") or info["args"].get("budget"),
+            "cleanCheckout": result.get("cleanCheckout"),
             "specPath": result.get("specPath") or info["args"].get("specPath"), "lessons": len(info["args"].get("lessons") or [])}
 
 
@@ -278,7 +287,9 @@ def state():
         out.sort(key=lambda r: -(r["startedAt"] or 0))
         evals = [e for f in sorted(glob.glob(str(HOME / "evals" / "*.json"))) if (e := cached(f, whole)) and e.get("graded")]
         loop = hashlib.sha256(PAGE.with_name("factory.js").read_bytes()).hexdigest()[:8]
-        return {"now": now, "pricesAsOf": PRICES_AS_OF, "runs": out, "evals": evals, "loopVersion": loop, "memory": memory(out), "build": build(), "plus": extras(out)}
+        planning = board.board_state(out)
+        return {"now": now, "pricesAsOf": PRICES_AS_OF, "runs": out, "evals": evals, "loopVersion": loop,
+                "memory": memory(out), "build": build(), "plus": extras(out), "board": planning}
 
 
 def shared(run):
@@ -506,6 +517,91 @@ def token():
     return path.read_text().strip()
 
 
+def _parse_host_port(value):
+    """Return (host, port_or_None) from a Host header, netloc, or origin URL. Lower-cased host."""
+    value = (value or "").strip()
+    if not value:
+        return "", None
+    if "://" in value:
+        from urllib.parse import urlparse
+        u = urlparse(value)
+        value = u.netloc or ""
+    value = value.strip().lower()
+    if value.startswith("[") and "]" in value:
+        host, _, rest = value[1:].partition("]")
+        port = rest[1:] if rest.startswith(":") and rest[1:].isdigit() else None
+        return host, int(port) if port else None
+    if value.count(":") == 1:
+        host, _, port = value.partition(":")
+        if port.isdigit():
+            return host, int(port)
+    return value, None
+
+
+def _host_key(host, port=None):
+    if not host:
+        return ""
+    if ":" in host and not host.startswith("["):
+        # Raw IPv6 without brackets.
+        return f"[{host}]:{port}" if port is not None else f"[{host}]"
+    return f"{host}:{port}" if port is not None else host
+
+
+def trusted_hosts():
+    """Hosts allowed in the Host header. Local loopback plus FACTORY_TRUSTED_ORIGINS."""
+    allowed = {
+        _host_key("127.0.0.1", PORT), "127.0.0.1",
+        _host_key("localhost", PORT), "localhost",
+        _host_key("::1", PORT), "[::1]", "::1",
+    }
+    raw = (os.environ.get("FACTORY_TRUSTED_ORIGINS") or "").strip()
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        host, port = _parse_host_port(part)
+        if not host:
+            continue
+        allowed.add(_host_key(host))
+        if port is not None:
+            allowed.add(_host_key(host, port))
+    return allowed
+
+
+def host_allowed(host_header):
+    """True if Host is loopback or listed in FACTORY_TRUSTED_ORIGINS (DNS-rebinding guard)."""
+    host, port = _parse_host_port(host_header)
+    if not host:
+        return False
+    trusted = trusted_hosts()
+    if _host_key(host, port) in trusted or _host_key(host) in trusted:
+        return True
+    # Accept host:443 / host:80 when only the bare host was configured (Tailscale Serve).
+    if port in (80, 443) and _host_key(host) in trusted:
+        return True
+    if port is None and (
+        _host_key(host, PORT) in trusted
+        or _host_key(host, 443) in trusted
+        or _host_key(host, 80) in trusted
+    ):
+        return True
+    return False
+
+
+def origin_allowed(origin_header, host_header):
+    """For mutating requests: if Origin is sent, it must match a trusted host/origin."""
+    origin = (origin_header or "").strip()
+    if not origin:
+        return True  # same-origin tools sometimes omit Origin; Host+token still required
+    o_host, o_port = _parse_host_port(origin)
+    if not o_host:
+        return False
+    if host_allowed(_host_key(o_host, o_port) if o_port is not None else o_host):
+        return True
+    h_host, _ = _parse_host_port(host_header)
+    return bool(h_host) and o_host == h_host and host_allowed(host_header)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def reply(self, code, body=b"", kind="application/json"):
         self.send_response(code)
@@ -516,40 +612,104 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def allowed(self):
-        # The Host check stops other sites from reaching this server through DNS rebinding.
-        host = self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
-        return host and hmac.compare_digest(self.headers.get("X-Token", "").encode(), token().encode())
+    def allowed(self, mutate=False):
+        # Host check stops DNS rebinding; token authenticates the page. Mutating calls
+        # also require Origin (when present) to match FACTORY_TRUSTED_ORIGINS / Host.
+        if not host_allowed(self.headers.get("Host", "")):
+            return False
+        if not hmac.compare_digest(self.headers.get("X-Token", "").encode(), token().encode()):
+            return False
+        if mutate and not origin_allowed(self.headers.get("Origin", ""), self.headers.get("Host", "")):
+            return False
+        return True
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/":
+        path = self.path.split("?")[0]
+        if path == "/":
             return self.reply(200, PAGE.read_bytes().replace(b"__BUILD__", build().encode()), "text/html")
-        if self.path == "/ping":
+        if path == "/ping":
             return self.reply(200, b'"factory-cockpit"')
-        if not self.path.startswith("/api/"):
+        if not path.startswith("/api/"):
             return self.reply(404)
-        if not self.allowed():
+        if not self.allowed(mutate=False):
             return self.reply(403)
-        m = re.fullmatch(r"/api/step/([\w-]+)/(\w+)", self.path)
+        m = re.fullmatch(r"/api/step/([\w-]+)/(\w+)", path)
         if m:
             d = step(*m.groups())
             return self.reply(200, json.dumps(d, ensure_ascii=False).encode()) if d else self.reply(404)
-        if self.path != "/api/state":
-            return self.reply(404)
-        self.reply(200, json.dumps(state(), ensure_ascii=False).encode())
+        if path == "/api/state":
+            return self.reply(200, json.dumps(state(), ensure_ascii=False).encode())
+        m = re.fullmatch(r"/api/board/ideas/(idea-[\w-]+)", path)
+        if m:
+            try:
+                return self.reply(200, json.dumps(board.get_idea(m.group(1)), ensure_ascii=False).encode())
+            except (KeyError, ValueError):
+                return self.reply(404)
+        m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)/spec", path)
+        if m:
+            try:
+                return self.reply(200, json.dumps(board.read_spec(m.group(1)), ensure_ascii=False).encode())
+            except (KeyError, ValueError, RuntimeError):
+                return self.reply(404)
+        m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)", path)
+        if m:
+            try:
+                return self.reply(200, json.dumps(board.get_card(m.group(1)), ensure_ascii=False).encode())
+            except (KeyError, ValueError):
+                return self.reply(404)
+        return self.reply(404)
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if self.path != "/api/verdict" or not self.allowed() or n > 20_000:
+        path = self.path.split("?")[0]
+        if not self.allowed(mutate=True):
+            return self.reply(403)
+        if path == "/api/verdict":
+            if n > 20_000:
+                return self.reply(403)
+            try:
+                judge(self.rfile.read(n))
+            except (ValueError, AttributeError):
+                return self.reply(400)
+            return self.reply(200, b"{}")
+        if not path.startswith("/api/board/") or n > 250_000:
             return self.reply(403)
         try:
-            judge(self.rfile.read(n))
-        except (ValueError, AttributeError):
-            return self.reply(400)
-        self.reply(200, b"{}")
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("body must be an object")
+            out = board_post(path, body)
+        except (ValueError, KeyError, RuntimeError) as e:
+            return self.reply(400, json.dumps({"error": str(e)}, ensure_ascii=False).encode())
+        self.reply(200, json.dumps(out, ensure_ascii=False).encode())
 
     def log_message(self, *_):
         pass
+
+
+def board_post(path, body):
+    """Mutations for the planning board. Local FACTORY_HOME only."""
+    if path == "/api/board/ideas":
+        return board.create_idea(body.get("title") or "")
+    m = re.fullmatch(r"/api/board/ideas/(idea-[\w-]+)/chat", path)
+    if m:
+        return board.append_chat(m.group(1), body.get("text") or "")
+    m = re.fullmatch(r"/api/board/ideas/(idea-[\w-]+)/spec", path)
+    if m:
+        return board.draft_spec_from_idea(m.group(1))
+    if path == "/api/board/cards":
+        return board.create_card_from_spec(body)
+    m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)/move", path)
+    if m:
+        runs = {r["key"]: r for r in state()["runs"]}
+        return board.move_card(m.group(1), body.get("column"), runs)
+    m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)/link", path)
+    if m:
+        return board.link_run_key(m.group(1), body.get("runKey"))
+    m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)", path)
+    if m:
+        return board.update_card(m.group(1), body)
+    raise ValueError("unknown board endpoint")
 
 
 def running():

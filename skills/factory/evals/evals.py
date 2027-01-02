@@ -9,6 +9,8 @@
   evals.py ab-prepare OLD NEW [--trials 1] [--task ID ...]
                                                     A/B: the old and the new factory on the same tasks, labelled A and B at random
   evals.py ab-grade BATCH OUTPUT_FILE               A/B: blind comparison, then reveal; exit 1 unless the new version wins
+  evals.py gate [--min-pass-rate 1.0] [--suite S] [--batch BATCH]
+                                                    CI gate: always prove graders; optionally fail on a graded batch below the threshold
 """
 import argparse, hashlib, importlib.util, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 
@@ -258,10 +260,56 @@ def ab_grade(a):
     raise SystemExit(0 if keep_new else 1)
 
 
+def gate(a):
+    """Cheap CI gate: grader integrity always; optional pass-rate threshold on a graded batch."""
+    # Reuse check(); it SystemExits on failure.
+    try:
+        check(a)
+    except SystemExit as ex:
+        if ex.code:
+            raise
+    rate = float(getattr(a, "min_pass_rate", 1.0) or 1.0)
+    suite = getattr(a, "suite", "regression") or "regression"
+    batch = getattr(a, "batch", None)
+    if not batch:
+        print(f"gate: graders ok · no batch (min-pass-rate {rate}, suite {suite})")
+        raise SystemExit(0)
+    path = HOME / f"{batch}.json"
+    if not path.exists():
+        raise SystemExit(f"gate: batch not found: {path}")
+    b = json.loads(path.read_text(encoding="utf-8"))
+    if not b.get("graded"):
+        raise SystemExit("gate: batch is not graded yet")
+    suites = {k: v["suite"] for k, v in tasks().items()}
+    trials = [t for t in b["trials"] if suite == "all" or suites.get(t.get("task") or t["id"].split("#")[0]) == suite]
+    if not trials:
+        raise SystemExit(f"gate: no trials for suite {suite} in batch {batch}")
+    for t in trials:
+        if "pass" not in t and "checks" in t:
+            t["pass"] = all(c.get("ok") for c in t["checks"])
+    passed = sum(1 for t in trials if t.get("pass"))
+    got = passed / len(trials)
+    print(f"gate: batch {batch} suite={suite} pass-rate {passed}/{len(trials)}={got:.3f} (min {rate})")
+    bad = []
+    if got + 1e-9 < rate:
+        bad.append(f"pass-rate {got:.3f} < {rate}")
+    if suite in ("regression", "all"):
+        for t in trials:
+            task = t.get("task") or t["id"].split("#")[0]
+            if suites.get(task) == "regression" and not t.get("pass"):
+                bad.append(f"regression failure: {t['id']}")
+    if bad:
+        print("gate FAILED: " + "; ".join(bad))
+        raise SystemExit(1)
+    print("gate ok")
+    raise SystemExit(0)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check").set_defaults(f=check)
+    p = sub.add_parser("gate"); p.add_argument("--min-pass-rate", type=float, default=1.0); p.add_argument("--suite", choices=["all", "regression", "capability"], default="regression"); p.add_argument("--batch", default=None); p.set_defaults(f=gate)
     p = sub.add_parser("prepare"); p.add_argument("--trials", type=int, default=3); p.add_argument("--suite", choices=["all", "regression", "capability"], default="all"); p.add_argument("--task", action="append"); p.set_defaults(f=prepare)
     p = sub.add_parser("grade"); p.add_argument("batch"); p.add_argument("file"); p.set_defaults(f=grade)
     p = sub.add_parser("ab-prepare"); p.add_argument("old"); p.add_argument("new"); p.add_argument("--trials", type=int, default=1); p.add_argument("--task", action="append"); p.set_defaults(f=ab_prepare)

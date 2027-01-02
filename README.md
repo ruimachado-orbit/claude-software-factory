@@ -8,33 +8,45 @@ The main agent frames the job: it reads enough of the project to brief agents th
 
 Inside the loop:
 
-1. **Spec.** Opus writes the specification, including acceptance criteria.
+1. **Spec.** Opus writes the specification, including acceptance criteria. If `.specify/` (spec-kit) is present, those files are the starting point and the constitution is standing principles — no installer required if you do not use them.
 2. **Check assumptions.** Opus checks the assumptions about the existing project against the actual code, and marks each one confirmed, wrong, or unverifiable. A wrong one is corrected in the brief that every later agent reads, and in the spec if it changes a requirement.
-3. **Plan.** Opus challenges the spec, freezes it, and splits the work into tasks.
+3. **Plan.** Opus challenges the spec, freezes it, designates locked acceptance tests, and splits the work into tasks.
 4. **Approve (optional).** With `--approve-spec`, the loop pauses here, before anything is built. You approve or edit the acceptance criteria, and answer the unverifiable assumptions.
-5. **Implement.** Sonnet carries out the tasks. A task marked hard is built twice in separate copies; a reviewer picks one.
-6. **Validate.** Opus reviews the content. Sonnet uses the final output. A model that is not Claude reviews blindly when OpenCode, Codex, or Gemini is available. If the project already has tests and Stryker or mutmut is installed, mutation testing checks whether those tests catch planted bugs.
-7. **Fix.** Defects go back to an implementer. The loop repeats until every acceptance criterion passes, or until the round limit. The default is 4 rounds; `--rounds N` changes it.
+5. **Lock acceptance tests.** Criteria and designated test files are hashed; implementers must not edit them.
+6. **Implement.** Sonnet carries out the tasks. A task marked hard is built twice in separate copies; a reviewer picks one.
+7. **Validate (parallel).** Opus reviews content; Sonnet uses the output from a **clean checkout** of the delivered state; a non-Claude model reviews blindly when available; mutation testing runs when tools are installed. Validators may flag criteria as ambiguous or untestable.
+8. **Fix or stop.** Defects go back to an implementer while rounds and budget remain. A finding that comes back, an exhausted `--budget`, or tampered locked tests stop the loop. Before handing back, Opus runs a **spec-first diagnosis** when the outcome is not a clean pass.
 
 When the workflow ends, the main agent opens the deliverable, runs the most important check, and gives the final verdict. A `passed` status from the workflow is a claim, not the verdict.
 
 ```mermaid
 flowchart TD
-  A[Main agent frames the job] --> B[Launch factory.js in the background]
-  B --> C[Opus writes the spec and acceptance criteria]
-  C --> V[Opus checks the assumptions against the code]
-  V --> D[Opus challenges the spec, freezes it, and plans the work]
+  A[Main agent frames the job] --> B[Launch factory.js]
+  B --> C[Spec: write criteria / import .specify if present]
+  C --> V[Check assumptions against the code]
+  V --> D[Plan: challenge spec, freeze, designate acceptance tests]
   D --> P{--approve-spec?}
   P -->|Yes| Q[You approve or edit the criteria]
-  Q --> E
-  P -->|No| E[Sonnet implements]
-  E --> F[Validate: Opus reviews content, Sonnet uses the output]
-  F --> G{Every criterion passes?}
-  G -->|No| R{A fixed finding came back?}
-  R -->|No, rounds remain| H[Fix defects]
+  Q --> L
+  P -->|No| L[Lock acceptance tests by hash]
+  L --> E[Implement]
+  E --> F[Parallel validate]
+  F --> F1[Content review]
+  F --> F2[Clean-checkout usage validator]
+  F --> F3[Cross-model review]
+  F --> F4[Mutation testing if available]
+  F1 --> G{Every criterion passes?}
+  F2 --> G
+  F3 --> G
+  F4 --> G
+  G -->|Yes| I[Main agent verdict]
+  G -->|No| R{Stop?}
+  R -->|Recurring finding| S[Spec-first diagnosis → hand to you]
+  R -->|Budget reached| U[Spec-first diagnosis → budget verdict]
+  R -->|Locked tests edited| T[criteria_tampered → hand to you]
+  R -->|Rounds remain| H[Fix defects]
   H --> F
-  R -->|Yes| S[Stop and hand the decision to you]
-  G -->|Yes, or rounds exhausted| I[Main agent checks the deliverable and gives the verdict]
+  R -->|Rounds exhausted| X[Spec-first diagnosis → main agent verdict]
 ```
 
 ### Safeguards
@@ -134,7 +146,7 @@ Restart Claude Code after installing. Then type `/factory` and a request.
 ## Usage
 
 ```
-/factory <what to produce> [--rounds N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]
+/factory <what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]
 /factory cockpit
 /factory cockpit stop
 /factory evals [--trials N] [--task ID]
@@ -146,6 +158,7 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 | Option | Default | Effect |
 |---|---|---|
 | `--rounds N` | 4 | Maximum validate-and-fix rounds |
+| `--budget N` or `--budget $N` | unset | Stop gracefully with status `budget` when the token or dollar limit is reached |
 | `--approve-spec` | off | Pause before implementation so you can approve or edit the acceptance criteria |
 | `--no-recurrence-stop` | stop is on | Keep fixing when a fixed finding comes back, instead of stopping and asking you |
 | `--no-assumption-check` | check is on | Skip checking the assumptions against the code before planning |
@@ -153,22 +166,22 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 
 ### Phases
 
-1. **Frame.** The main agent reads enough of the project to brief agents that cannot see the chat, records assumptions, and starts a run.
-2. **Spec.** Opus writes requirements and acceptance criteria.
+1. **Frame.** The main agent reads enough of the project to brief agents that cannot see the chat, records assumptions (and optional `.specify/` digest), and starts a run.
+2. **Spec.** Opus writes requirements and acceptance criteria (or completes an existing / spec-kit starting point).
 3. **Check assumptions.** Opus checks the assumptions about the existing project against the code: confirmed, wrong, or unverifiable. Wrong ones are corrected in the brief.
-4. **Plan.** Opus challenges the spec, freezes it, and splits the work into a few tasks. With `--approve-spec`, the run pauses here for your approval.
-5. **Implement.** Sonnet builds the tasks. A task marked hard is built twice in separate copies; a reviewer who does not know which copy is which picks one.
-6. **Validate.** Opus reviews content. Sonnet uses the output. A non-Claude model reviews blindly when a harness is available. Mutation testing runs only if the project already has tests and Stryker or mutmut is installed.
-7. **Fix.** Defects go back to an implementer. The loop repeats up to the round limit (default 4, or `--rounds N`). If a fixed finding comes back, the loop stops early and asks you how to proceed.
+4. **Plan.** Opus challenges the spec, freezes it, lists locked acceptance tests, and splits the work. With `--approve-spec`, the run pauses here for your approval.
+5. **Implement.** Sonnet builds the tasks without editing locked acceptance tests. A hard task may be built twice blindly.
+6. **Validate.** In parallel: content review, **clean-checkout** usage validation, cross-model review, optional mutation testing. Ambiguous or untestable criteria are flagged.
+7. **Fix or stop.** Defects go back while rounds and `--budget` remain. Recurring findings, budget exhaustion, or tampered locks stop the loop; Opus then gives a **spec-first diagnosis** when the status is not a clean pass.
 8. **Deliver.** The main agent opens the result, runs the important check, and gives the verdict. The user accepts or rejects the delivery in the cockpit.
 
 `--land` is optional. It queues each session's branch or commit and integrates them in a temporary worktree. It pushes only if the request also asks to push.
 
 ### Cockpit
 
-`/factory cockpit` starts a local dashboard and prints its address. The page needs the token in that address. It shows runs, phases, cost, lead time, lessons, evals, and the lander queue. It never controls an agent. The only thing it writes is your verdict on a delivery.
+`/factory cockpit` starts a local dashboard and prints its address. The page needs the token in that address. The Overview shows runs, phases, cost, lead time, lessons, evals, and the lander queue. Delivery verdicts are written there. The **Planning board** tab can also write ideas/cards under `$FACTORY_HOME/board` and start a local Claude Code `/factory` run when you move a card to Development.
 
-Runtime data lives in `~/.claude/factory` (or `$FACTORY_HOME`): run records, a local memory snapshot, verdicts, and the cockpit token. The token is created on first start with mode 600. Do not copy it between machines.
+Runtime data lives in `~/.claude/factory` (or `$FACTORY_HOME`): run records, a local memory snapshot, verdicts, the planning board, and the cockpit token. The token is created on first start with mode 600. Do not copy it between machines.
 
 `skills/factory/cloud/index.html` is the shared dashboard page for a Claude artifact you own. Rebuild it with `python3 skills/factory/cockpit.py --cloud` after changing `cockpit.html`.
 
@@ -183,9 +196,10 @@ What it shows:
 - **Runs.** Each factory launch found in a Claude project transcript, joined to the run record from `metrics.py start` when the working directory and start time match. The table lists title, start, state, lead time, rounds, agent count, lesson count, and cost.
 - **Phases and lead time.** The production line places agents in Spec, Plan, Implement, Validate, Fix, and Delivery. Lead time is the time from the end of the Spec agent to delivery, and only when the workflow state is `passed`.
 - **Per-agent cost.** For each agent transcript, the cockpit sums input, cache-write, cache-read, and output tokens and prices known Claude model families from the table in `cockpit.py` (`pricesAsOf`). If a model name is not in that table, the run is marked unpriced and the cost cell ends with `+`.
+- **Cost per criterion.** When a run reports `criterionCosts` (or only a total cost), the Spec criteria table shows an equal-split estimate per criterion (marked ≈ when estimated).
 - **Step trace.** Opening a phase loads `/api/step/<workflow-run-id>/<agent-id>`. The log is the agent's own text plus tool calls: the command, file path, pattern, URL, or query, the tool output, whether the tool failed, and start and end times. Only the last 300 steps are returned; earlier steps are counted, not shown. The structured result the agent returned is shown beside the log.
-- **Criteria and defects.** Spec criteria and validator verdicts by round, plus defects the validators reported, findings that came back after a fix, and assumptions the check found wrong or unverifiable.
-- **Hand-offs.** A run stopped by a recurring finding, or waiting for spec approval, appears under "items need you" with the likely cause. These runs do not count towards autonomy.
+- **Criteria and defects.** Spec criteria and validator verdicts by round, plus defects the validators reported, findings that came back after a fix, ambiguous/untestable flags, spec-first diagnosis, locked acceptance tests, and assumptions the check found wrong or unverifiable.
+- **Hand-offs.** A run stopped by a recurring finding, budget, tampered locks, or waiting for spec approval, appears under "items need you" with the likely cause. These runs do not count towards autonomy.
 - **Verdicts.** Accept or reject a delivery. A rejection can include a category and a one-line reason. That verdict is the only cockpit write.
 - **Lessons and the memory graph.** Lessons from `$FACTORY_HOME/memory/lessons.json`, their topics, the projects they were used in or learned in, Claude notes under the project memory folder, and `specs/memory.md` when that file exists. The graph is typed by the dev-v1 development ontology (see [Development ontology](#development-ontology-dev-v1)).
 - **Evals, mutation, cross-model review, and the lander queue.** Graded eval batches, A/B results, mutation scores and cross-model records from `specs/**/quality.json`, and the lander queue.
@@ -215,8 +229,39 @@ HTTP endpoints, all on `127.0.0.1` only:
 | `GET /api/state` | `X-Token` | Current runs, evals, memory graph, and the version-1.4 extras |
 | `GET /api/step/<run-id>/<agent-id>` | `X-Token` | Last 300 steps and the agent result |
 | `POST /api/verdict` | `X-Token` | Stores or clears a delivery verdict |
+| `GET /api/board/ideas/<id>` | `X-Token` | Idea chat history |
+| `POST /api/board/ideas` | `X-Token` | Create an idea |
+| `POST /api/board/ideas/<id>/chat` | `X-Token` | Append a user message and get a Claude reply |
+| `POST /api/board/ideas/<id>/spec` | `X-Token` | Draft a factory-format spec from the idea |
+| `POST /api/board/cards` | `X-Token` | Confirm a spec and add a To do card |
+| `POST /api/board/cards/<id>/move` | `X-Token` | Move a card (Development starts a run) |
+| `GET /api/board/cards/<id>/spec` | `X-Token` | Read a card's spec markdown |
 
-The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. Requests also have to use host `127.0.0.1` or `localhost`. The cockpit never controls an agent.
+The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. The server binds to `127.0.0.1` only. Requests must present host `127.0.0.1` / `localhost`, or a host listed in `FACTORY_TRUSTED_ORIGINS` (for Tailscale Serve and similar reverse proxies). Mutating calls that send an `Origin` header must match that same trusted set. Overview stays observational aside from verdicts; the planning board is the path that can start a local run.
+
+#### Open the cockpit from another device with Tailscale
+
+Use this when you want the cockpit on an iPad (or another machine) over your private Tailscale network, without binding the Python server to a LAN interface.
+
+1. On the machine that runs Factory, start the cockpit as usual (`/factory cockpit` or `python3 skills/factory/cockpit.py --no-open`). It still listens on `127.0.0.1:8787`.
+2. Proxy it with Tailscale Serve (HTTPS on your tailnet, forwarding to the local cockpit):
+
+```bash
+tailscale serve --bg 8787
+# or, explicitly:
+# tailscale serve --bg --https=443 http://127.0.0.1:8787
+```
+
+3. Allow the Serve hostname in the cockpit (MagicDNS name or the HTTPS origin Tailscale prints):
+
+```bash
+export FACTORY_TRUSTED_ORIGINS="https://your-machine.tailXXXX.ts.net"
+# restart the cockpit after setting the variable
+```
+
+4. On the iPad (same tailnet, Tailscale app signed in), open the Serve URL Tailscale shows, including the `#token` from the cockpit address printed at start. Drag cards with a finger, or use **Move to…** on each card; moving to Development still uses the double-start guard.
+
+Stop the proxy with `tailscale serve reset` (or disable that serve) when you are done. Do not put the cockpit on the public internet; Serve on your tailnet is enough.
 
 The screenshots above use a fictional dataset (`demo-invoice-parser`, `demo-ledger-export`). Regenerate it with `docs/demo/generate.py` after setting `CLAUDE_CONFIG_DIR` and `FACTORY_HOME` to empty directories. `FACTORY_DEMO_DATA` changes where the fake project folders are written (default `/demo-data`).
 
@@ -235,6 +280,19 @@ The memory graph is a typed property graph. Its vocabulary lives in `skills/fact
 
 Privacy: shared documents carry only generalised lessons, metrics, counts, enums and artifact-safe ids — never titles, paths, code, evidence texts, client or person names. The local cockpit may show local paths already present in run records.
 
+### Planning board
+
+Open `/factory cockpit`, then choose **Planning board**.
+
+![Planning board with ideas chat and kanban columns from fictional demo data](docs/images/cockpit-planning-board.png)
+
+1. **Ideas.** Chat with the locally installed Claude Code (`claude -p`) to shape a request. Chat history is stored under `$FACTORY_HOME/board/ideas`. If Claude Code is not on `PATH`, set `FACTORY_CLAUDE_BIN`, or optionally set `ANTHROPIC_API_KEY` for ideas and draft specs only (never required for Overview).
+2. **Turn into spec.** On demand, draft a markdown spec in the same shape the Spec phase uses (requirements, acceptance criteria with content/output kinds, assumptions). Edit and confirm; the card lands in **To do**, and the file is written under the card's working directory (`specs/<slug>/spec.md`).
+3. **Kanban.** Columns: **To do**, **Development**, **Review**, **Done**. Drag with pointer/touch (visible drop target) or use **Move to…** on each card. Review maps to factory states that need a person: `--approve-spec` (`spec_approval`), recurring-finding escalation, blocked/failed runs, and deliveries waiting for accept/reject.
+4. **Development starts a run.** Moving a card to Development launches Claude Code with `/factory … using the existing specification at <specPath>`, plus the card's `--rounds` / `--approve-spec` / stop-on-recurring flags. Spec refines and freezes that file instead of starting from an empty brief. A double-start guard refuses a second launch while one is starting or running. The card links to the run in Overview and follows status automatically.
+
+Limitations: starting a run needs Claude Code with the Workflow tool and the Factory plugin/skill available; the optional API key path cannot start runs. The board does not stop or steer an in-flight workflow beyond what `/factory` already does.
+
 ### Evals
 
 `/factory evals` runs a fixed task set. `python3 skills/factory/evals/evals.py check` proves the graders without launching agents. Each trial is a full factory run and uses model budget. `--ab` compares two factory versions on the same tasks with blind labels; the new version stays only if it wins.
@@ -249,7 +307,10 @@ None of these values are secrets. Do not put API keys in this repository.
 |---|---|---|
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code config directory |
 | `FACTORY_HOME` | `~/.claude/factory` | Run records, verdicts, cockpit token, evals, lander queue |
-| `FACTORY_PORT` | `8787` | Local cockpit port |
+| `FACTORY_PORT` | `8787` | Local cockpit port (always bound to `127.0.0.1`) |
+| `FACTORY_TRUSTED_ORIGINS` | unset | Comma-separated extra Host/Origin values allowed for the cockpit (e.g. `https://mybox.tailXXXX.ts.net`). Loopback stays allowed. |
+| `FACTORY_CLAUDE_BIN` | unset | Absolute path to the Claude Code CLI if it is not on `PATH` |
+| `FACTORY_BOARD_MODEL` | unset | Model id for the optional Anthropic HTTP fallback used by ideas/spec only |
 | `FACTORY_OPENCODE_MODEL` | unset | OpenCode `provider/model` for cross-model review |
 | `FACTORY_ARTIFACT_SLUG` | unset | Your Claude artifact slug for shared lessons and runs. If unset, Factory stays local |
 | `FACTORY_ARTIFACT_URL` | unset | Optional page URL of that artifact |
@@ -269,6 +330,8 @@ skills/factory/SKILL.md
 skills/factory/factory.js
 skills/factory/cockpit.py
 skills/factory/cockpit.html
+skills/factory/board.py
+skills/factory/tests/test_board.py
 skills/factory/cloud/index.html
 skills/factory/ontology.py
 skills/factory/ontology/dev-v1.json
