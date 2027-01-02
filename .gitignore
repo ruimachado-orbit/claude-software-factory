@@ -6,6 +6,9 @@ node_modules/
 !.env.example
 __pycache__/
 *.py[cod]
-.factory/
+# Local project factory state; tracked reference files are force-added.
+.factory/**
+!.factory/constitution.md
+!.factory/signals.example.yaml
 cockpit.token
 cockpit.pid

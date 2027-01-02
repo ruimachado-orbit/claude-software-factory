@@ -21,9 +21,21 @@ When the workflow ends, the main agent opens the deliverable, runs the most impo
 
 ```mermaid
 flowchart TD
-  A[Main agent frames the job] --> B[Launch factory.js]
-  B --> C[Spec: write criteria / import .specify if present]
-  C --> V[Check assumptions against the code]
+  SIG[/factory signals or cockpit scheduler/] --> COL[Collect web + test evidence]
+  COL --> DED[Dedupe vs board and dismissals]
+  DED --> JUD[Judge vs constitution + autonomy]
+  JUD --> SC[Signals column on Planning board]
+  SC --> HUM{Human decision}
+  HUM -->|Dismiss| MEM[Remember fingerprint]
+  HUM -->|Promote / turn into spec| TD[To do · approve-spec forced]
+  HUM -->|Never auto-start| SC
+  TD --> DEV[Human moves card to Development]
+  DEV --> A[Main agent frames the job]
+  A --> B[Launch factory.js]
+  B --> C[Spec: write criteria / import .specify / cite constitution]
+  C --> CC{Constitution check}
+  CC -->|violation| CV[constitution_violation → hand to you]
+  CC -->|ok| V[Check assumptions against the code]
   V --> D[Plan: challenge spec, freeze, designate acceptance tests]
   D --> P{--approve-spec?}
   P -->|Yes| Q[You approve or edit the criteria]
@@ -149,6 +161,8 @@ Restart Claude Code after installing. Then type `/factory` and a request.
 /factory <what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]
 /factory cockpit
 /factory cockpit stop
+/factory signals [--source web|test|all] [--dry-run]
+/factory constitution init [--draft] [--force]
 /factory evals [--trials N] [--task ID]
 /factory evals --ab <old> <new>
 ```
@@ -234,8 +248,14 @@ HTTP endpoints, all on `127.0.0.1` only:
 | `POST /api/board/ideas/<id>/chat` | `X-Token` | Append a user message and get a Claude reply |
 | `POST /api/board/ideas/<id>/spec` | `X-Token` | Draft a factory-format spec from the idea |
 | `POST /api/board/cards` | `X-Token` | Confirm a spec and add a To do card |
-| `POST /api/board/cards/<id>/move` | `X-Token` | Move a card (Development starts a run) |
+| `POST /api/board/cards/<id>/move` | `X-Token` | Move a card (Development starts a run; Signals → Development is refused) |
 | `GET /api/board/cards/<id>/spec` | `X-Token` | Read a card's spec markdown |
+| `GET /api/signals/runs` | `X-Token` | Recent signal rounds (tokens/cost) |
+| `POST /api/signals/run` | `X-Token` | Run a signals round for a workdir |
+| `POST /api/signals/tick` | `X-Token` | Due schedule tick for configured workdirs |
+| `POST /api/signals/<card>/dismiss` | `X-Token` | Dismiss a signal with a remembered reason |
+| `POST /api/signals/<card>/promote` | `X-Token` | Promote Signals → To do (`--approve-spec` forced) |
+| `POST /api/signals/<card>/spec` | `X-Token` | Turn a signal into a spec card in To do |
 
 The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. The server binds to `127.0.0.1` only. Requests must present host `127.0.0.1` / `localhost`, or a host listed in `FACTORY_TRUSTED_ORIGINS` (for Tailscale Serve and similar reverse proxies). Mutating calls that send an `Origin` header must match that same trusted set. Overview stays observational aside from verdicts; the planning board is the path that can start a local run.
 
@@ -284,14 +304,85 @@ Privacy: shared documents carry only generalised lessons, metrics, counts, enums
 
 Open `/factory cockpit`, then choose **Planning board**.
 
-![Planning board with ideas chat and kanban columns from fictional demo data](docs/images/cockpit-planning-board.png)
+![Planning board with Signals column, ideas chat and kanban from fictional demo data](docs/images/cockpit-planning-board.png)
 
 1. **Ideas.** Chat with the locally installed Claude Code (`claude -p`) to shape a request. Chat history is stored under `$FACTORY_HOME/board/ideas`. If Claude Code is not on `PATH`, set `FACTORY_CLAUDE_BIN`, or optionally set `ANTHROPIC_API_KEY` for ideas and draft specs only (never required for Overview).
 2. **Turn into spec.** On demand, draft a markdown spec in the same shape the Spec phase uses (requirements, acceptance criteria with content/output kinds, assumptions). Edit and confirm; the card lands in **To do**, and the file is written under the card's working directory (`specs/<slug>/spec.md`).
-3. **Kanban.** Columns: **To do**, **Development**, **Review**, **Done**. Drag with pointer/touch (visible drop target) or use **Move to…** on each card. Review maps to factory states that need a person: `--approve-spec` (`spec_approval`), recurring-finding escalation, blocked/failed runs, and deliveries waiting for accept/reject.
-4. **Development starts a run.** Moving a card to Development launches Claude Code with `/factory … using the existing specification at <specPath>`, plus the card's `--rounds` / `--approve-spec` / stop-on-recurring flags. Spec refines and freezes that file instead of starting from an empty brief. A double-start guard refuses a second launch while one is starting or running. The card links to the run in Overview and follows status automatically.
+3. **Kanban.** Columns: **Signals**, **To do**, **Development**, **Review**, **Done**. Drag with pointer/touch (visible drop target) or use **Move to…** on each card. Review maps to factory states that need a person: `--approve-spec` / `awaiting_approval`, constitution violations, recurring-finding escalation, blocked/failed runs, and deliveries waiting for accept/reject.
+4. **Development starts a run.** Moving a card to Development launches Claude Code with `/factory … using the existing specification at <specPath>`, plus the card's `--rounds` / `--approve-spec` / stop-on-recurring flags. Spec refines and freezes that file instead of starting from an empty brief. A double-start guard refuses a second launch while one is starting or running. The card links to the run in Overview and follows status automatically. Cards that originated from Signals always pass `--approve-spec`.
 
-Limitations: starting a run needs Claude Code with the Workflow tool and the Factory plugin/skill available; the optional API key path cannot start runs. The board does not stop or steer an in-flight workflow beyond what `/factory` already does.
+Limitations: starting a run needs Claude Code with the Workflow tool and the Factory plugin/skill available; the optional API key path cannot start runs. The board does not stop or steer an in-flight workflow beyond what `/factory` already does. **Signals never start runs.**
+
+### Signals
+
+Goal: the factory discovers improvement ideas in a controlled way and adds them to the backlog — you decide what becomes a run.
+
+**Config.** Copy `.factory/signals.example.yaml` to `<workdir>/.factory/signals.yaml` (full example also printed by `python3 skills/factory/signals.py example-config`). Important fields:
+
+- `web`: trending languages/topics, `watch_repos`, `accounts`, `competitors`, `keywords`, `domain_allowlist` / `domain_denylist`, `max_rounds`, `max_queries_per_round`, `max_pages_per_round`, `token_budget` / `usd_budget`
+- `test.functional` / `non_functional` / `behavioural`: shell commands (and optional persona journeys) whose failures become signals with log evidence
+- `schedule.cron` and `schedule.cockpit_interval_seconds`
+
+**Two sources.**
+
+1. **Web (controlled).** Each round builds a query plan from config, fetches through local Claude Code web tools (or a pluggable fetcher in tests), dedupes against existing cards and dismissed fingerprints, judges relevance against the product constitution, and emits a signal only when evidence URLs exist.
+2. **Continuous product testing.** Scheduled or on-demand runs of acceptance/unit checks, non-functional checks (performance, accessibility, security, cost where tooling exists), and behavioural journeys. Failures, regressions, or drift become signals with log/report evidence.
+
+**Autonomy (from the constitution frontmatter).**
+
+| Level | Effect |
+|---|---|
+| 0 | Observe only: log the round, propose nothing to the board |
+| 1 | Fixes / improvements / regressions / security / performance / accessibility / cost |
+| 2 | Level 1 + new features |
+| 3 | Level 2 + new modules |
+
+`signals_per_week` caps how many auto-discovered cards may be proposed in seven days. Anything above the level or cap is dropped (reason recorded in the run log).
+
+**Board workflow.** Signals land in the **Signals** column tagged `auto-discovered` plus `web` or `test` and a type. You can **Dismiss** (reason remembered), **Turn into spec**, or **Promote to To do**. From there a human still has to move the card to Development. Auto-discovered cards always run with `--approve-spec`.
+
+**Scheduling.**
+
+```bash
+# cron — Monday 09:00 local
+0 9 * * 1 cd /path/to/project && python3 /path/to/skills/factory/signals.py run --workdir .
+
+# launchd — similar: ProgramArguments invoke signals.py run --workdir …
+```
+
+While `/factory cockpit` is running, a background tick calls due projects every minute when `cockpit_interval_seconds` has elapsed. Recent signal runs (tokens/cost) show on the Planning board header and via `signals.py list` / `GET /api/signals/runs`.
+
+```
+/factory signals
+/factory signals --source test --dry-run
+python3 skills/factory/signals.py validate-config --workdir .
+```
+
+### Constitution
+
+Standing, human-owned rules live in `<workdir>/.factory/constitution.md`: YAML frontmatter plus fixed Markdown sections with numbered articles.
+
+Frontmatter (machine fields): `version`, `autonomy_level`, `signals_per_week`, `budgets`, `allowed_sources`, optional `web` limit overlays, `amendments` log. Sections: Mission and non-goals; Inviolable rules (MUST / MUST NOT); Definition of ready; Evolution policy; Technical, data, privacy and security constraints.
+
+Every signal and every spec must cite the articles it respects (for example `Article 2.4`). The Spec phase runs `constitution.py check`; failures return status `constitution_violation`. Only humans amend the file (bump `version`, append `amendments`). The factory never edits it. If `.factory/constitution.md` is missing and `.specify/constitution.md` (or `memory/constitution.md`) exists, Factory copies it once into `.factory/`.
+
+```
+/factory constitution init
+/factory constitution init --draft          # seed notes from README for you to edit
+python3 skills/factory/constitution.py show --workdir .
+python3 skills/factory/constitution.py check --workdir . --text path/to/spec.md
+```
+
+This repository’s own constitution at `.factory/constitution.md` is the reference example. A generic template is at `skills/factory/templates/constitution.md`.
+
+### Human-in-the-loop (signals → run)
+
+Nothing discovered by signals starts a factory run by itself.
+
+1. A signals round proposes cards into **Signals** (or only logs them at autonomy 0).
+2. You dismiss, promote to **To do**, or turn into a spec (still **To do**, `--approve-spec` on).
+3. You move the card to **Development** when you want a run; the launch always includes `--approve-spec` for signal-originated cards.
+4. The loop may pause at `awaiting_approval` for you to edit criteria, and may stop with `constitution_violation` if citations/rules fail.
 
 ### Evals
 
@@ -326,12 +417,16 @@ When shared memory is on, `metrics.py export` sends metrics and a generic kind o
 ```
 .claude-plugin/plugin.json
 .claude-plugin/marketplace.json
+.factory/constitution.md
+.factory/signals.example.yaml
 skills/factory/SKILL.md
 skills/factory/factory.js
 skills/factory/cockpit.py
 skills/factory/cockpit.html
 skills/factory/board.py
-skills/factory/tests/test_board.py
+skills/factory/signals.py
+skills/factory/constitution.py
+skills/factory/templates/constitution.md
 skills/factory/cloud/index.html
 skills/factory/ontology.py
 skills/factory/ontology/dev-v1.json
@@ -343,6 +438,7 @@ skills/factory/mutate.py
 skills/factory/lander.py
 skills/factory/evals/
 docs/images/
+docs/releases/v2.1.0.md
 docs/demo/generate.py
 tests/
 ```

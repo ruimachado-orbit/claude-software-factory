@@ -1,0 +1,40 @@
+# Copy to signals.yaml and edit. Validated by: python3 skills/factory/signals.py validate-config
+# Web rounds use the local Claude Code web search/fetch tools (no new API keys).
+
+enabled: true
+schedule:
+  cron: "0 9 * * 1"
+  cockpit_interval_seconds: 86400
+
+web:
+  enabled: true
+  max_rounds: 1
+  max_queries_per_round: 8
+  max_pages_per_round: 12
+  token_budget: 50000
+  usd_budget: null
+  domain_allowlist:
+    - github.com
+    - docs.anthropic.com
+  domain_denylist: []
+  github_trending:
+    languages: [python, javascript]
+    topics: [developer-tools, agents]
+  watch_repos:
+    - anthropics/claude-code
+  accounts: []
+  competitors: []
+  keywords:
+    - "spec driven development"
+    - "acceptance tests agent"
+
+test:
+  enabled: true
+  functional:
+    - command: "python3 -m unittest discover -s skills/factory/tests -q"
+      name: unit
+  non_functional:
+    - command: "python3 skills/factory/evals/evals.py check"
+      name: grader-integrity
+      kind: cost
+  behavioural: []
