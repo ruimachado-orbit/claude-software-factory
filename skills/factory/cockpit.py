@@ -261,6 +261,9 @@ def launch(session, run_id, info, alive, now):
             "criteriaLock": result.get("criteriaLock"), "lockViolation": result.get("lockViolation"),
             "criterionCosts": result.get("criterionCosts") or [], "budget": result.get("budget") or info["args"].get("budget"),
             "cleanCheckout": result.get("cleanCheckout"),
+            "breaker": result.get("breaker"), "constitutionCheck": result.get("constitutionCheck"),
+            "shipRequested": result.get("shipRequested") if "shipRequested" in result else bool(info["args"].get("ship")),
+            "shipDryRun": result.get("shipDryRun") if "shipDryRun" in result else bool(info["args"].get("shipDryRun") or info["args"].get("dryRun")),
             "specPath": result.get("specPath") or info["args"].get("specPath"), "lessons": len(info["args"].get("lessons") or [])}
 
 
@@ -509,7 +512,7 @@ def extras(runs):
             d = cached(q, whole)
             if isinstance(d, dict):
                 quality.append({"project": os.path.basename(w.rstrip("/")), "mutation": d.get("mutation"), "crossModel": d.get("crossModel"),
-                                 "at": os.stat(q).st_mtime})
+                                 "breaker": d.get("breaker"), "at": os.stat(q).st_mtime})
     blind, cross = [], []
     for r in runs:
         for l in r.get("launches", []):
@@ -552,6 +555,37 @@ def extras(runs):
 
 def build():
     return hashlib.sha256(PAGE.read_bytes()).hexdigest()[:8]
+
+
+def plugin_version():
+    """Plugin version from .claude-plugin/plugin.json, or a local fallback."""
+    here = pathlib.Path(__file__).resolve()
+    for cand in (
+        here.parents[2] / ".claude-plugin" / "plugin.json",
+        here.parent / "plugin.json",
+        here.parents[1] / "plugin.json",
+    ):
+        try:
+            data = json.loads(cand.read_text(encoding="utf-8"))
+            ver = str((data or {}).get("version") or "").strip()
+            if ver:
+                return ver
+        except (OSError, ValueError, TypeError):
+            continue
+    return "dev"
+
+
+def render_page(cloud=False):
+    page = PAGE.read_text(encoding="utf-8")
+    if cloud:
+        page = page.replace("const CLOUD=false", "const CLOUD=true")
+        page = page.replace("Factory cockpit", "Factory memory")
+        page = page.replace(
+            "<style>",
+            '<meta name="claude:search" content="Live factory dashboard shared across machines: production line by project, agents by phase, cost, lead time, memory graph, lessons and runs.">\n<style>',
+            1,
+        )
+    return page.replace("__BUILD__", build()).replace("__VERSION__", plugin_version())
 
 
 def judge(body):
@@ -688,9 +722,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
-        if path == "/":
-            return self.reply(200, PAGE.read_bytes().replace(b"__BUILD__", build().encode()), "text/html")
-        if path == "/ping":
+        if path in ("/", "/ping"):
+            if not host_allowed(self.headers.get("Host", "")):
+                return self.reply(403)
+            if path == "/":
+                return self.reply(200, render_page().encode("utf-8"), "text/html")
             return self.reply(200, b'"factory-cockpit"')
         if not path.startswith("/api/"):
             return self.reply(404)
@@ -903,10 +939,7 @@ def main(argv):
     if "--watch" in argv:
         return watch(argv[argv.index("--watch") + 1])
     if "--cloud" in argv:
-        page = PAGE.read_text(encoding="utf-8")
-        page = page.replace("const CLOUD=false", "const CLOUD=true").replace("Factory cockpit", "Factory memory", 1).replace("__BUILD__", build())
-        page = page.replace("<style>", '<meta name="claude:search" content="Live factory dashboard shared across machines: production line by project, agents by phase, cost, lead time, memory graph, lessons and runs.">\n<style>', 1)
-        return PAGE.with_name("cloud").joinpath("index.html").write_text(page, encoding="utf-8")
+        return PAGE.with_name("cloud").joinpath("index.html").write_text(render_page(cloud=True), encoding="utf-8")
     if "--serve" in argv:
         start_signals_scheduler()
         server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)

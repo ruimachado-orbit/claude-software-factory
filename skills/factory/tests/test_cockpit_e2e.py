@@ -107,10 +107,24 @@ class CockpitServerTest(unittest.TestCase):
         self.assertIn("move-to", page)
         self.assertIn("pointerdown", page)
         self.assertIn("FACTORY_TRUSTED_ORIGINS", (FACTORY / "cockpit.py").read_text(encoding="utf-8"))
+        self.assertIn("<title>Factory memory</title>", page)
+        self.assertIn("<h1>Factory memory</h1>", page)
+        self.assertNotIn("<h1>Factory cockpit</h1>", page)
+        self.assertIn("repeat(var(--nodes,7)", page)
+        html = (FACTORY / "cockpit.html").read_text(encoding="utf-8")
+        self.assertIn("__VERSION__", html)
+        self.assertIn("NODES.length", html)
 
     def test_rejects_foreign_host(self):
         code, _ = call(self.base + "/api/state", headers={**self.auth(), "Host": "evil.example"})
         self.assertEqual(code, 403)
+        code, _ = call(self.base + "/", headers={"Host": "evil.example"})
+        self.assertEqual(code, 403)
+        code, _ = call(self.base + "/ping", headers={"Host": "evil.example"})
+        self.assertEqual(code, 403)
+        code, body = call(self.base + "/ping")
+        self.assertEqual(code, 200)
+        self.assertEqual(body, b'"factory-cockpit"')
 
     def test_rejects_foreign_origin_on_mutate(self):
         body = json.dumps({"key": "nope", "verdict": None, "category": "", "reason": ""}).encode()
