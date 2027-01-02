@@ -31,13 +31,17 @@ const run = async (job, { outputVerdicts = ['pass'], contentVerdicts = [], check
       ],
       specChanges: [], clock: 0,
     } : null
-    if (label === 'plan') return { specChanges: [], requirements, criteria, approach: 'simple', tasks: [{ title: 'Build', instructions: 'x', covers: ['C1', 'C2'], files: ['a.py'], wave: 1, hard: false }], clock: 0 }
+    if (label === 'plan') return { specChanges: [], requirements, criteria, approach: 'simple', tasks: [{ title: 'Build', instructions: 'x', covers: ['C1', 'C2'], files: ['a.py'], wave: 1, hard: false }], acceptanceTests: ['tests/test_accept.py'], clock: 0 }
+    if (label === 'lock acceptance tests') return { fileHashes: { 'tests/test_accept.py': 'abc123' }, missing: [], note: 'locked', clock: 0 }
+    if (label.startsWith('verify acceptance lock')) return { ok: true, criteriaHashNow: 'x', mismatches: [], note: 'ok', clock: 0 }
+    if (label.startsWith('prepare clean checkout')) return { summary: '/tmp/clean', files: ['/tmp/clean'], assumptions: [], blockedOnUser: [], specProblems: [], clock: 0 }
     if (label.startsWith('implement') || label.startsWith('fix')) return work
     const round = Number((label.match(/round (\d+)/) || [])[1])
-    if (label.startsWith('validate output')) return { results: [{ id: 'C1', verdict: outputVerdicts[round - 1] || 'pass', evidence: 'ran it', category: 'none' }], issues: [], clock: 0 }
-    if (label.startsWith('validate content')) return { results: [{ id: 'C2', verdict: contentVerdicts[round - 1] || 'pass', evidence: 'read it', category: 'none' }], issues: [], clock: 0 }
-    if (label.startsWith('cross-validate')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, results: [], issues: [], clock: 0 }
-    if (label === 'diagnose recurrence') return { cause: 'The empty-input path is handled in two places', options: ['merge the two paths', 'accept'], clock: 0 }
+    if (label.startsWith('validate output')) return { results: [{ id: 'C1', verdict: outputVerdicts[round - 1] || 'pass', evidence: 'ran it', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('validate content')) return { results: [{ id: 'C2', verdict: contentVerdicts[round - 1] || 'pass', evidence: 'read it', category: 'none' }], issues: [], criterionFlags: round === 1 ? [{ id: 'C2', flag: 'ambiguous', note: 'clear vs terse' }] : [], clock: 0 }
+    if (label.startsWith('cross-validate')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, results: [], issues: [], criterionFlags: [], clock: 0 }
+    if (label === 'diagnose recurrence') return { specIsProblem: false, cause: 'The empty-input path is handled in two places', options: ['merge the two paths', 'accept'], clock: 0 }
+    if (label === 'diagnose spec') return { specIsProblem: true, implicatedCriteria: ['C1'], diagnosis: 'C1 is untestable as written', options: ['clarify C1', 'accept partial'], clock: 0 }
     throw new Error(`unexpected agent ${label}`)
   }
   const parallel = fns => Promise.all(fns.map(f => f()))
@@ -54,6 +58,8 @@ test('a finding that comes back after a fix stops the loop with rounds left', as
   assert.equal(result.escalation.recurred[0].fid, 'C1')
   assert.match(result.escalation.cause, /two places/)
   assert.ok(labels.includes('diagnose recurrence'))
+  assert.ok(labels.includes('diagnose spec'))
+  assert.ok(result.specDiagnosis)
   assert.ok(!labels.includes('validate output · round 4'))
 })
 
@@ -96,4 +102,94 @@ test('wrong assumptions are corrected in the brief every agent gets', async () =
 test('the assumption check can be turned off', async () => {
   const { labels } = await run({ checkAssumptions: false })
   assert.ok(!labels.includes('check assumptions'))
+})
+
+
+test('locked acceptance tests appear in the implementer brief', async () => {
+  const { prompts, result } = await run({})
+  assert.match(prompts['implement T1: Build'], /LOCKED ACCEPTANCE TESTS/)
+  assert.match(prompts['implement T1: Build'], /tests\/test_accept\.py/)
+  assert.equal(result.criteriaLock.fileHashes['tests/test_accept.py'], 'abc123')
+  assert.ok(result.criterionFlags.some(f => f.flag === 'ambiguous'))
+})
+
+test('tampered acceptance tests stop the loop before more fixes', async () => {
+  const labels = []
+  const agent = async (prompt, { label }) => {
+    labels.push(label)
+    if (label.startsWith('spec')) return { requirements, criteria, assumptions: [], clock: 0 }
+    if (label === 'plan') return { specChanges: [], requirements, criteria, approach: 'simple', tasks: [{ title: 'Build', instructions: 'x', covers: ['C1', 'C2'], files: ['a.py'], wave: 1, hard: false }], acceptanceTests: ['t.py'], clock: 0 }
+    if (label === 'lock acceptance tests') return { fileHashes: { 't.py': '1' }, missing: [], note: '', clock: 0 }
+    if (label.startsWith('verify acceptance lock')) return { ok: false, criteriaHashNow: 'x', mismatches: ['t.py digest changed'], note: 'tampered', clock: 0 }
+    if (label.startsWith('implement') || label.startsWith('fix')) return work
+    if (label === 'diagnose spec') return { specIsProblem: false, implicatedCriteria: [], diagnosis: 'tests were edited', options: ['restore lock'], clock: 0 }
+    throw new Error(`unexpected ${label}`)
+  }
+  const result = await script({ goal: 'g', workdir: '/tmp/w', checkAssumptions: false, maxRounds: 3 }, agent, fns => Promise.all(fns.map(f => f())), () => {}, () => {}, { total: 0 })
+  assert.equal(result.status, 'criteria_tampered')
+  assert.ok(labels.includes('verify acceptance lock · round 1'))
+  assert.ok(!labels.some(l => l.startsWith('validate output')))
+  assert.ok(result.specDiagnosis)
+})
+
+test('user token budget stops with a clear budget verdict', async () => {
+  let calls = 0
+  const agent = async (prompt, { label }) => {
+    if (label.startsWith('spec')) return { requirements, criteria, assumptions: [], clock: 0 }
+    if (label === 'plan') return { specChanges: [], requirements, criteria, approach: 'simple', tasks: [{ title: 'Build', instructions: 'x', covers: ['C1', 'C2'], files: ['a.py'], wave: 1, hard: false }], acceptanceTests: [], clock: 0 }
+    if (label === 'lock acceptance tests') return { fileHashes: {}, missing: [], note: '', clock: 0 }
+    if (label.startsWith('implement') || label.startsWith('fix')) return work
+    if (label.startsWith('prepare clean checkout')) return { summary: '/tmp/c', files: ['/tmp/c'], assumptions: [], blockedOnUser: [], specProblems: [], clock: 0 }
+    if (label.startsWith('validate')) return { results: [{ id: 'C1', verdict: 'fail', evidence: 'x', category: 'none' }, { id: 'C2', verdict: 'fail', evidence: 'x', category: 'none' }].filter(r => prompt.includes(r.id) || true).slice(0, 1), issues: [], criterionFlags: [], clock: 0 }
+    // content and output each need their criterion — simplify:
+    if (label.startsWith('validate output')) return { results: [{ id: 'C1', verdict: 'fail', evidence: 'x', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('validate content')) return { results: [{ id: 'C2', verdict: 'fail', evidence: 'x', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('cross-validate')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, results: [], issues: [], criterionFlags: [], clock: 0 }
+    if (label === 'diagnose spec') return { specIsProblem: false, implicatedCriteria: [], diagnosis: 'out of budget', options: ['raise budget'], clock: 0 }
+    throw new Error(`unexpected ${label}`)
+  }
+  // remaining drops after first validation cycle
+  let rem = 500000
+  const budget = { total: 500000, remaining: () => rem }
+  const wrap = async (...a) => {
+    const r = await (async () => {
+      const orig = agent
+      return orig(...a)
+    })()
+    if (String(a[1].label).startsWith('validate content')) rem = 1000
+    return r
+  }
+  // Simpler: budget already exhausted at start of round 2 via remaining
+  rem = 500000
+  const agent2 = async (prompt, { label }) => {
+    if (label.startsWith('spec')) return { requirements, criteria, assumptions: [], clock: 0 }
+    if (label === 'plan') return { specChanges: [], requirements, criteria, approach: 's', tasks: [{ title: 'Build', instructions: 'x', covers: ['C1', 'C2'], files: ['a.py'], wave: 1, hard: false }], acceptanceTests: [], clock: 0 }
+    if (label === 'lock acceptance tests') return { fileHashes: {}, missing: [], note: '', clock: 0 }
+    if (label.startsWith('implement')) return work
+    if (label.startsWith('prepare clean checkout')) { rem = 1000; return { summary: '/tmp/c', files: ['/tmp/c'], assumptions: [], blockedOnUser: [], specProblems: [], clock: 0 } }
+    if (label.startsWith('validate output')) return { results: [{ id: 'C1', verdict: 'fail', evidence: 'x', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('validate content')) return { results: [{ id: 'C2', verdict: 'fail', evidence: 'x', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('cross-validate')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, results: [], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('fix')) return work
+    if (label === 'diagnose spec') return { specIsProblem: false, implicatedCriteria: [], diagnosis: 'budget', options: ['raise --budget'], clock: 0 }
+    throw new Error(`unexpected ${label}`)
+  }
+  const result = await script({ goal: 'g', workdir: '/tmp/w', checkAssumptions: false, maxRounds: 4, budget: 400000 }, agent2, fns => Promise.all(fns.map(f => f())), () => {}, () => {}, budget)
+  assert.equal(result.status, 'budget')
+  assert.deepEqual(result.budget, { tokens: 400000 })
+  assert.ok(result.specDiagnosis)
+})
+
+test('clean-checkout path is used for the usage validator', async () => {
+  const { prompts, labels } = await run({})
+  assert.ok(labels.includes('prepare clean checkout · round 1'))
+  assert.match(prompts['validate output · round 1'], /CLEAN CHECKOUT/)
+  assert.match(prompts['validate output · round 1'], /\/tmp\/clean/)
+})
+
+test('max_rounds triggers spec-first diagnosis', async () => {
+  const { result, labels } = await run({ maxRounds: 1 }, { outputVerdicts: ['fail'], contentVerdicts: ['fail'] })
+  assert.equal(result.status, 'max_rounds')
+  assert.ok(labels.includes('diagnose spec'))
+  assert.equal(result.specDiagnosis.specIsProblem, true)
 })

@@ -1,7 +1,7 @@
 ---
 name: factory
 description: Autonomous spec-driven production loop. Opus writes the spec, plans and reviews, Sonnet implements and validates, and the loop repeats until every acceptance criterion passes, for code, documents, research, data or any other deliverable.
-argument-hint: "<what to produce> [--rounds N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]"
+argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]"
 disable-model-invocation: true
 ---
 
@@ -30,6 +30,8 @@ Keep what you believe about the existing project (where something lives, which f
 Pick the working directory. Use the project the request concerns. For a new deliverable, create a named folder for it, never loose files in the home directory. In a git repository, record `git status` first so existing uncommitted work can be told apart from the factory's.
 
 If the request points to an existing spec, use that file as `specPath`. Otherwise use `<workdir>/specs/<short-slug>/spec.md`. The factory writes the spec before anything is built, then freezes it.
+
+**Spec-kit (optional).** If `<workdir>/.specify/` exists with `spec.md`, `plan.md`, and a constitution (`constitution.md` or `memory/constitution.md`), read those files and pass a short digest in `specify` (and fold the constitution into `decisions`). Factory only reads the files — there is no Python/uv or other installer dependency for users who do not use spec-kit.
 
 **Recall what earlier runs taught.** Shared memory is optional. If the environment variable `FACTORY_ARTIFACT_SLUG` is set, it names a private Claude artifact on the user's own account (collections `lessons` and `runs`). If `FACTORY_ARTIFACT_URL` is also set, that is the artifact page. If the slug is unset, skip every `db_*` step in this skill, skip the shared dashboard, and continue with the local cockpit only. The artifact tools come from the claude-artifacts server; find them with ToolSearch if they are not loaded.
 
@@ -75,10 +77,13 @@ Call Workflow with `scriptPath` set to `factory.js` in this skill's directory (`
 | `mutate` | `${CLAUDE_SKILL_DIR}/mutate.py` |
 | `crossreview` | `${CLAUDE_SKILL_DIR}/crossreview.py` |
 | `maxRounds` | from `--rounds`, otherwise omit (default 4) |
+| `budget` | from `--budget`: integer token count (e.g. `500000`) or dollar string (e.g. `"$5"`). Also set the Workflow token budget to match when the limit is in tokens. Omit if unset |
 | `assumptions` | array: what you believe about the existing project, one statement each, omitted if none |
 | `approveSpec` | `true` with `--approve-spec`, otherwise omit |
 | `stopOnRecurrence` | `false` with `--no-recurrence-stop`, otherwise omit (on by default) |
 | `checkAssumptions` | `false` with `--no-assumption-check`, otherwise omit (on by default) |
+| `specify` | optional short digest of `.specify/` files when present |
+| `criteriaRevision` | optional `{ reason, by, acceptanceTests? }` after a human reviewed a change to locked acceptance tests |
 | `approved`, `assumptionCheck` | only when relaunching after the user approved the spec; see step 3 |
 
 It runs in the background and notifies you when it ends. Do not poll it or do its work in parallel.
@@ -97,11 +102,14 @@ The workflow returns `status`, `criteria` with evidence, `openIssues`, `minorIss
 
 - **Good:** go to step 4. Fix a trivial leftover yourself.
 - **Real gap:** launch the workflow again with the same `args` (same `specPath` and `startedAt`) plus `feedback`, an array of the specific defects you found. The plan is then made for the gap only. At most 2 relaunches.
-- **`stalled`, `max_rounds`, `budget` or `error`:** read `openIssues`. Relaunch only if you can add something new: a missing fact, a different approach, a corrected criterion. Otherwise finish with what exists and say plainly what does not pass.
+- **`stalled`, `max_rounds`, `budget` or `error`:** read `openIssues` and `specDiagnosis` (spec-first: whether the frozen criteria are at fault before suggesting more implementation). Relaunch only if you can add something new: a missing fact, a clarified criterion, a different approach, or a higher `--budget`. Otherwise finish with what exists and say plainly what does not pass.
+- **`criteria_tampered`:** locked acceptance tests were edited after the freeze. Show `lockViolation`. Do not keep going. Restore the tests or record a reviewed change via `criteriaRevision` and relaunch only after the user agrees.
 - **`spec_conflict`:** `specProblems` says which requirement is wrong or impossible. Decide what the user would want, put the correction in `feedback` and relaunch. The spec's changelog keeps the trace, and you report the change at the end.
 - **`blocked`:** something only the user can supply, such as a credential or a decision. Finish everything that does not depend on it, then ask for exactly that.
 - **`awaiting_approval`:** only with `--approve-spec`. Nothing has been built. Show the user the `requirements` and `criteria` (id, text, how it is checked), any `specChanges`, and every entry of `unverifiedAssumptions` with its evidence: a `wrong` one with what is actually true, an `unverifiable` one as a question for them. Ask them to approve or edit, with AskUserQuestion when it is available, and wait. Apply their edits to the spec file yourself and note them under its Changelog; put their answers about assumptions in `context`. Then relaunch with the same `args` plus `approved: true` and `assumptionCheck` copied from the result. The spec is then frozen: if a later relaunch with `feedback` would change the criteria, drop `approved` so the amended spec goes through the gate again. This relaunch does not count towards the limit of 2.
-- **`recurring`:** a defect that had been fixed came back, so the loop stopped even if rounds remained; another local patch is unlikely to settle it. Do not relaunch on your own. Tell the user, from `escalation`: what came back (each entry of `recurred`: first round, the round it was fixed in, the round it came back, before and now), the rounds used out of `maxRounds`, the likely structural cause, and the options with their cost. Ask which option to take and wait. Relaunch with their choice in `feedback` (and a corrected spec or approach if that is what they chose); that relaunch does not count towards the limit of 2. To disable this stop, the user passes `--no-recurrence-stop`: recurrences are then still recorded in `recurrences` and the fix after one goes to Opus.
+- **`recurring`:** a defect that had been fixed came back, so the loop stopped even if rounds remained; another local patch is unlikely to settle it. Do not relaunch on your own. Tell the user, from `escalation` and `specDiagnosis`: what came back, whether the criteria look at fault, the rounds used out of `maxRounds`, the likely structural cause, and the options with their cost. Ask which option to take and wait. Relaunch with their choice in `feedback` (and a corrected spec or approach if that is what they chose); that relaunch does not count towards the limit of 2. To disable this stop, the user passes `--no-recurrence-stop`: recurrences are then still recorded in `recurrences` and the fix after one goes to Opus.
+
+Surface `criterionFlags` (ambiguous / untestable) from validators in the delivery and the cockpit.
 
 Never drop or loosen a criterion to reach a pass without telling the user.
 

@@ -323,6 +323,7 @@ def create_card_from_spec(body):
         "rounds": rounds,
         "approveSpec": bool(body.get("approveSpec")),
         "stopOnRecurring": body.get("stopOnRecurring", True) is not False,
+        "budget": (str(body.get("budget")).strip() if body.get("budget") not in (None, "") else None),
         "runKey": None,
         "runPid": None,
         "startingAt": None,
@@ -350,6 +351,8 @@ def update_card(card_id, body):
             card["approveSpec"] = bool(body["approveSpec"])
         if "stopOnRecurring" in body:
             card["stopOnRecurring"] = bool(body["stopOnRecurring"])
+        if "budget" in body:
+            card["budget"] = str(body.get("budget") or "").strip() or None
         if "workdir" in body and body["workdir"]:
             w = str(body["workdir"]).strip()
             if not pathlib.Path(w).is_dir():
@@ -432,7 +435,9 @@ def factory_prompt(card):
     if card.get("approveSpec"):
         flags.append("--approve-spec")
     if card.get("stopOnRecurring") is False:
-        flags.append("--no-stop-on-recurring")
+        flags.append("--no-recurrence-stop")
+    if card.get("budget"):
+        flags.append(f"--budget {card['budget']}")
     goal = (card.get("goal") or card.get("title") or "the card").strip()
     spec = card["specPath"]
     return (

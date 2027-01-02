@@ -135,3 +135,21 @@ class BoardTransitions(unittest.TestCase):
         with mock.patch.object(board, "pid_alive", return_value=True):
             with self.assertRaises(RuntimeError):
                 board.move_card(card["id"], "todo", {"r1": {"key": "r1", "state": "running"}})
+
+
+class BoardPromptFlags(unittest.TestCase):
+    def test_factory_prompt_budget_and_flags(self):
+        card = {
+            "title": "Demo",
+            "specPath": "/tmp/specs/x/spec.md",
+            "rounds": 3,
+            "approveSpec": True,
+            "stopOnRecurring": False,
+            "budget": "250000",
+        }
+        prompt = board.factory_prompt(card)
+        self.assertIn("--rounds 3", prompt)
+        self.assertIn("--approve-spec", prompt)
+        self.assertIn("--no-recurrence-stop", prompt)
+        self.assertNotIn("--no-stop-on-recurring", prompt)
+        self.assertIn("--budget 250000", prompt)

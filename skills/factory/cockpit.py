@@ -241,6 +241,10 @@ def launch(session, run_id, info, alive, now):
             "blocked": result.get("blockedOnUser", []) + result.get("specProblems", []),
             "assumptionCheck": result.get("assumptionCheck") or (checked or {}).get("checks", []),
             "recurrences": result.get("recurrences", []), "escalation": result.get("escalation"),
+            "specDiagnosis": result.get("specDiagnosis"), "criterionFlags": result.get("criterionFlags") or [],
+            "criteriaLock": result.get("criteriaLock"), "lockViolation": result.get("lockViolation"),
+            "criterionCosts": result.get("criterionCosts") or [], "budget": result.get("budget") or info["args"].get("budget"),
+            "cleanCheckout": result.get("cleanCheckout"),
             "specPath": result.get("specPath") or info["args"].get("specPath"), "lessons": len(info["args"].get("lessons") or [])}
 
 

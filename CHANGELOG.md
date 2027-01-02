@@ -1,16 +1,32 @@
 # Changelog
 
-## 1.6.0 — 2027-01-02
+## 2.0.0 — 2027-01-02
 
-Local planning board in the cockpit.
+Factory 2.0. Suggested by the community on the launch post (six loop improvements), plus the planning board and tablet/Tailscale access built on this branch. Thanks to Alex Liverant for the earlier loop safeguards kept from 1.5.0.
 
-- **Planning board** tab: Ideas workspace (chat with the local Claude Code CLI; optional `ANTHROPIC_API_KEY` fallback for ideas/spec only), **Turn into spec** (factory-format markdown with acceptance criteria, edit/confirm), and a kanban (**To do**, **Development**, **Review**, **Done**).
-- Moving a card to **Development** (pointer drag or **Move to…**) starts a `/factory` run for that spec through Claude Code (`claude -p`), reusing the existing spec path so Spec refines/freezes instead of replacing it. Respects `--rounds`, `--approve-spec`, and `--no-stop-on-recurring`. Double-start guarded.
-- Card columns sync from run status: running → Development; `spec_approval`, recurring escalation, blocked/failed, and deliveries awaiting accept/reject → Review; accepted → Done.
-- Data under `$FACTORY_HOME/board` (ideas, cards, workspaces, logs). Server still binds to `127.0.0.1` only; no telemetry.
-- **Touch / tablet:** pointer-event kanban dragging with a visible drop target (HTML5 DnD does not fire on iPad Safari), accessible **Move to…** control on every card, larger tap targets, and a responsive board/overview layout (no hover-only controls). The 3s state poll leaves the kanban DOM alone while a drag is in progress so the drop highlight does not vanish mid-gesture.
-- **Reverse proxy / Tailscale Serve:** frontend uses relative `/api/…` paths. Mutating requests check `Host` and `Origin`; set `FACTORY_TRUSTED_ORIGINS` (comma-separated hosts or origins) so a private MagicDNS / Serve hostname is accepted without turning protection off. Documented under “Open the cockpit from another device with Tailscale”.
-- Unit tests: `skills/factory/tests/test_board.py` plus Host/Origin / `FACTORY_TRUSTED_ORIGINS` coverage in `test_cockpit_e2e.py` (picked up by `python3 -m unittest discover -s skills/factory/tests`).
+### Loop
+
+- **Locked acceptance tests.** After the plan freezes the criteria, acceptance/criteria test files designated at plan time are hashed into `criteria-lock.json`. Implementers and fixers are told they are read-only; each validation round re-checks digests. Tampering stops the loop with `criteria_tampered`. Legitimate changes go through a recorded review (`criteriaRevision`) rather than silent edits.
+- **Spec-first diagnosis.** When the loop hits `max_rounds`, `recurring`, `budget`, `stalled`, or `criteria_tampered`, an Opus pass asks whether the frozen spec/criteria are the problem before suggesting more implementation (`specDiagnosis`). Validators may flag criteria as `ambiguous` or `untestable` (`criterionFlags`), shown in the verdict and the cockpit.
+- **Clean-checkout validation.** The usage/output validator runs from a fresh git worktree or copy of the delivered state, not the implementer's dirty workspace, and must actually run/open the result.
+- **Token / dollar budget.** `--budget <tokens>` or `--budget $<dollars>` (Workflow args field `budget`) stops the loop with status `budget` and a clear message. The cockpit shows cost per acceptance criterion (equal-split estimate when finer attribution is unavailable).
+- **Optional `.specify/` import.** If the project has a spec-kit tree (`.specify/spec.md`, `plan.md`, constitution), the Spec phase uses it as the starting point and standing principles. No hard dependency on spec-kit tooling.
+
+### Planning board & access (formerly drafted as 1.6.0)
+
+- **Planning board** tab in `/factory cockpit`: Ideas chat (local Claude Code; optional API-key fallback for ideas/spec only), Turn into spec, kanban (To do → Development → Review → Done). Moving to Development starts `/factory` with a double-start guard.
+- **Touch / tablet:** pointer-event drag with drop targets, **Move to…** fallback, larger tap targets, responsive layout. Mid-drag state survives the 3s poll.
+- **Tailscale Serve:** relative `/api/…` paths; `FACTORY_TRUSTED_ORIGINS` for Host/Origin behind a reverse proxy; still binds `127.0.0.1`.
+
+### Evals & CI
+
+- **`evals.py gate [--min-pass-rate 1.0] [--suite …] [--batch …]`.** Always runs grader integrity (`check`). With a graded batch, fails when the suite pass rate is below the threshold. CI uses the cheap no-batch path.
+
+### Breaking changes
+
+- **Additive Workflow args:** existing fields keep their meaning. New optional fields: `budget`, `specify`, `criteriaRevision`. New result statuses/fields: `criteria_tampered`, `specDiagnosis`, `criterionFlags`, `criteriaLock`, `criterionCosts`, `cleanCheckout`.
+- **Board flag name:** Development starts now emit `--no-recurrence-stop` (aligned with SKILL.md), not `--no-stop-on-recurring`.
+- **CI:** the eval step runs `evals.py gate` instead of bare `check` (same cheap work without `--batch`).
 
 ## 1.5.0 — 2027-01-02
 

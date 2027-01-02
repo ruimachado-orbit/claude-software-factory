@@ -8,33 +8,45 @@ The main agent frames the job: it reads enough of the project to brief agents th
 
 Inside the loop:
 
-1. **Spec.** Opus writes the specification, including acceptance criteria.
+1. **Spec.** Opus writes the specification, including acceptance criteria. If `.specify/` (spec-kit) is present, those files are the starting point and the constitution is standing principles — no installer required if you do not use them.
 2. **Check assumptions.** Opus checks the assumptions about the existing project against the actual code, and marks each one confirmed, wrong, or unverifiable. A wrong one is corrected in the brief that every later agent reads, and in the spec if it changes a requirement.
-3. **Plan.** Opus challenges the spec, freezes it, and splits the work into tasks.
+3. **Plan.** Opus challenges the spec, freezes it, designates locked acceptance tests, and splits the work into tasks.
 4. **Approve (optional).** With `--approve-spec`, the loop pauses here, before anything is built. You approve or edit the acceptance criteria, and answer the unverifiable assumptions.
-5. **Implement.** Sonnet carries out the tasks. A task marked hard is built twice in separate copies; a reviewer picks one.
-6. **Validate.** Opus reviews the content. Sonnet uses the final output. A model that is not Claude reviews blindly when OpenCode, Codex, or Gemini is available. If the project already has tests and Stryker or mutmut is installed, mutation testing checks whether those tests catch planted bugs.
-7. **Fix.** Defects go back to an implementer. The loop repeats until every acceptance criterion passes, or until the round limit. The default is 4 rounds; `--rounds N` changes it.
+5. **Lock acceptance tests.** Criteria and designated test files are hashed; implementers must not edit them.
+6. **Implement.** Sonnet carries out the tasks. A task marked hard is built twice in separate copies; a reviewer picks one.
+7. **Validate (parallel).** Opus reviews content; Sonnet uses the output from a **clean checkout** of the delivered state; a non-Claude model reviews blindly when available; mutation testing runs when tools are installed. Validators may flag criteria as ambiguous or untestable.
+8. **Fix or stop.** Defects go back to an implementer while rounds and budget remain. A finding that comes back, an exhausted `--budget`, or tampered locked tests stop the loop. Before handing back, Opus runs a **spec-first diagnosis** when the outcome is not a clean pass.
 
 When the workflow ends, the main agent opens the deliverable, runs the most important check, and gives the final verdict. A `passed` status from the workflow is a claim, not the verdict.
 
 ```mermaid
 flowchart TD
-  A[Main agent frames the job] --> B[Launch factory.js in the background]
-  B --> C[Opus writes the spec and acceptance criteria]
-  C --> V[Opus checks the assumptions against the code]
-  V --> D[Opus challenges the spec, freezes it, and plans the work]
+  A[Main agent frames the job] --> B[Launch factory.js]
+  B --> C[Spec: write criteria / import .specify if present]
+  C --> V[Check assumptions against the code]
+  V --> D[Plan: challenge spec, freeze, designate acceptance tests]
   D --> P{--approve-spec?}
   P -->|Yes| Q[You approve or edit the criteria]
-  Q --> E
-  P -->|No| E[Sonnet implements]
-  E --> F[Validate: Opus reviews content, Sonnet uses the output]
-  F --> G{Every criterion passes?}
-  G -->|No| R{A fixed finding came back?}
-  R -->|No, rounds remain| H[Fix defects]
+  Q --> L
+  P -->|No| L[Lock acceptance tests by hash]
+  L --> E[Implement]
+  E --> F[Parallel validate]
+  F --> F1[Content review]
+  F --> F2[Clean-checkout usage validator]
+  F --> F3[Cross-model review]
+  F --> F4[Mutation testing if available]
+  F1 --> G{Every criterion passes?}
+  F2 --> G
+  F3 --> G
+  F4 --> G
+  G -->|Yes| I[Main agent verdict]
+  G -->|No| R{Stop?}
+  R -->|Recurring finding| S[Spec-first diagnosis → hand to you]
+  R -->|Budget reached| U[Spec-first diagnosis → budget verdict]
+  R -->|Locked tests edited| T[criteria_tampered → hand to you]
+  R -->|Rounds remain| H[Fix defects]
   H --> F
-  R -->|Yes| S[Stop and hand the decision to you]
-  G -->|Yes, or rounds exhausted| I[Main agent checks the deliverable and gives the verdict]
+  R -->|Rounds exhausted| X[Spec-first diagnosis → main agent verdict]
 ```
 
 ### Safeguards
@@ -134,7 +146,7 @@ Restart Claude Code after installing. Then type `/factory` and a request.
 ## Usage
 
 ```
-/factory <what to produce> [--rounds N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]
+/factory <what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]
 /factory cockpit
 /factory cockpit stop
 /factory evals [--trials N] [--task ID]
@@ -146,6 +158,7 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 | Option | Default | Effect |
 |---|---|---|
 | `--rounds N` | 4 | Maximum validate-and-fix rounds |
+| `--budget N` or `--budget $N` | unset | Stop gracefully with status `budget` when the token or dollar limit is reached |
 | `--approve-spec` | off | Pause before implementation so you can approve or edit the acceptance criteria |
 | `--no-recurrence-stop` | stop is on | Keep fixing when a fixed finding comes back, instead of stopping and asking you |
 | `--no-assumption-check` | check is on | Skip checking the assumptions against the code before planning |
@@ -153,13 +166,13 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 
 ### Phases
 
-1. **Frame.** The main agent reads enough of the project to brief agents that cannot see the chat, records assumptions, and starts a run.
-2. **Spec.** Opus writes requirements and acceptance criteria.
+1. **Frame.** The main agent reads enough of the project to brief agents that cannot see the chat, records assumptions (and optional `.specify/` digest), and starts a run.
+2. **Spec.** Opus writes requirements and acceptance criteria (or completes an existing / spec-kit starting point).
 3. **Check assumptions.** Opus checks the assumptions about the existing project against the code: confirmed, wrong, or unverifiable. Wrong ones are corrected in the brief.
-4. **Plan.** Opus challenges the spec, freezes it, and splits the work into a few tasks. With `--approve-spec`, the run pauses here for your approval.
-5. **Implement.** Sonnet builds the tasks. A task marked hard is built twice in separate copies; a reviewer who does not know which copy is which picks one.
-6. **Validate.** Opus reviews content. Sonnet uses the output. A non-Claude model reviews blindly when a harness is available. Mutation testing runs only if the project already has tests and Stryker or mutmut is installed.
-7. **Fix.** Defects go back to an implementer. The loop repeats up to the round limit (default 4, or `--rounds N`). If a fixed finding comes back, the loop stops early and asks you how to proceed.
+4. **Plan.** Opus challenges the spec, freezes it, lists locked acceptance tests, and splits the work. With `--approve-spec`, the run pauses here for your approval.
+5. **Implement.** Sonnet builds the tasks without editing locked acceptance tests. A hard task may be built twice blindly.
+6. **Validate.** In parallel: content review, **clean-checkout** usage validation, cross-model review, optional mutation testing. Ambiguous or untestable criteria are flagged.
+7. **Fix or stop.** Defects go back while rounds and `--budget` remain. Recurring findings, budget exhaustion, or tampered locks stop the loop; Opus then gives a **spec-first diagnosis** when the status is not a clean pass.
 8. **Deliver.** The main agent opens the result, runs the important check, and gives the verdict. The user accepts or rejects the delivery in the cockpit.
 
 `--land` is optional. It queues each session's branch or commit and integrates them in a temporary worktree. It pushes only if the request also asks to push.
@@ -183,9 +196,10 @@ What it shows:
 - **Runs.** Each factory launch found in a Claude project transcript, joined to the run record from `metrics.py start` when the working directory and start time match. The table lists title, start, state, lead time, rounds, agent count, lesson count, and cost.
 - **Phases and lead time.** The production line places agents in Spec, Plan, Implement, Validate, Fix, and Delivery. Lead time is the time from the end of the Spec agent to delivery, and only when the workflow state is `passed`.
 - **Per-agent cost.** For each agent transcript, the cockpit sums input, cache-write, cache-read, and output tokens and prices known Claude model families from the table in `cockpit.py` (`pricesAsOf`). If a model name is not in that table, the run is marked unpriced and the cost cell ends with `+`.
+- **Cost per criterion.** When a run reports `criterionCosts` (or only a total cost), the Spec criteria table shows an equal-split estimate per criterion (marked ≈ when estimated).
 - **Step trace.** Opening a phase loads `/api/step/<workflow-run-id>/<agent-id>`. The log is the agent's own text plus tool calls: the command, file path, pattern, URL, or query, the tool output, whether the tool failed, and start and end times. Only the last 300 steps are returned; earlier steps are counted, not shown. The structured result the agent returned is shown beside the log.
-- **Criteria and defects.** Spec criteria and validator verdicts by round, plus defects the validators reported, findings that came back after a fix, and assumptions the check found wrong or unverifiable.
-- **Hand-offs.** A run stopped by a recurring finding, or waiting for spec approval, appears under "items need you" with the likely cause. These runs do not count towards autonomy.
+- **Criteria and defects.** Spec criteria and validator verdicts by round, plus defects the validators reported, findings that came back after a fix, ambiguous/untestable flags, spec-first diagnosis, locked acceptance tests, and assumptions the check found wrong or unverifiable.
+- **Hand-offs.** A run stopped by a recurring finding, budget, tampered locks, or waiting for spec approval, appears under "items need you" with the likely cause. These runs do not count towards autonomy.
 - **Verdicts.** Accept or reject a delivery. A rejection can include a category and a one-line reason. That verdict is the only cockpit write.
 - **Lessons and the memory graph.** Lessons from `$FACTORY_HOME/memory/lessons.json`, their topics, the projects they were used in or learned in, Claude notes under the project memory folder, and `specs/memory.md` when that file exists. The graph is typed by the dev-v1 development ontology (see [Development ontology](#development-ontology-dev-v1)).
 - **Evals, mutation, cross-model review, and the lander queue.** Graded eval batches, A/B results, mutation scores and cross-model records from `specs/**/quality.json`, and the lander queue.

@@ -24,8 +24,8 @@ jobs:
         run: python3 -m unittest discover -s skills/factory/tests -v
       - name: Node loop and recurrence tests
         run: node --test tests/*.test.mjs
-      - name: Eval grader checks
-        run: python3 skills/factory/evals/evals.py check
+      - name: Eval gate (grader integrity)
+        run: python3 skills/factory/evals/evals.py gate --min-pass-rate 1.0
       - name: Compile Python sources
         run: python3 -m py_compile skills/factory/*.py skills/factory/evals/evals.py skills/factory/evals/tasks/*/grade.py docs/demo/generate.py skills/factory/tests/*.py
       - name: Cockpit JSON smoke test

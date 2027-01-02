@@ -2,11 +2,11 @@ export const meta = {
   name: 'factory',
   description: 'Spec, plan, implementation and validation in a loop, until every spec criterion passes',
   phases: [
-    { title: 'Spec', detail: 'Opus writes requirements and acceptance criteria', model: 'opus' },
-    { title: 'Plan', detail: 'Opus checks the assumptions against the code, challenges the spec, freezes it and splits the work', model: 'opus' },
-    { title: 'Implement', detail: 'Sonnet carries out the tasks, in parallel when possible', model: 'sonnet' },
-    { title: 'Validate', detail: 'Opus reviews the content, Sonnet uses the final output' },
-    { title: 'Fix', detail: 'Sonnet fixes, Opus takes over what remains; a finding that comes back after a fix stops the loop' },
+    { title: 'Spec', detail: 'Opus writes requirements and acceptance criteria (imports .specify/ when present)', model: 'opus' },
+    { title: 'Plan', detail: 'Opus checks assumptions, challenges the spec, freezes it, locks acceptance tests, and splits the work', model: 'opus' },
+    { title: 'Implement', detail: 'Sonnet carries out the tasks; locked acceptance tests are read-only', model: 'sonnet' },
+    { title: 'Validate', detail: 'Parallel: content review, clean-checkout usage, cross-model review, optional mutation' },
+    { title: 'Fix', detail: 'Sonnet fixes, Opus escalates; recurring findings, budget, or a bad spec stop the loop' },
   ],
 }
 
@@ -25,6 +25,24 @@ const MUTATE = job.mutate || ''
 const STOP_ON_RECURRENCE = job.stopOnRecurrence !== false
 const APPROVE_SPEC = !!job.approveSpec && !job.approved
 const CHECK_ASSUMPTIONS = job.checkAssumptions !== false
+
+// --budget <N> or --budget $<dollars>: stop gracefully before the next round when the limit is reached.
+const parseUserBudget = (raw) => {
+  if (raw == null || raw === '') return null
+  const s = String(raw).trim()
+  if (!s) return null
+  if (s[0] === '$') {
+    const usd = Number(s.slice(1).replace(/,/g, ''))
+    return Number.isFinite(usd) && usd > 0 ? { usd } : null
+  }
+  if (/^usd\s*/i.test(s)) {
+    const usd = Number(s.replace(/^usd\s*/i, '').replace(/,/g, ''))
+    return Number.isFinite(usd) && usd > 0 ? { usd } : null
+  }
+  const tokens = Number(String(s).replace(/_/g, '').replace(/,/g, ''))
+  return Number.isFinite(tokens) && tokens > 0 ? { tokens } : null
+}
+const USER_BUDGET = parseUserBudget(job.budget ?? job.tokenBudget ?? job.maxCost)
 const list = xs => (xs && xs.length ? xs.map(x => `- ${x}`).join('\n') : '- none')
 const str = { type: 'string' }
 const strs = { type: 'array', items: str }
@@ -63,6 +81,7 @@ PROJECT DECISION FILES (read them before assuming anything; if one does not exis
 - ${job.workdir}/specs/project-goals.md: priorities and how each one is measured
 - ${job.workdir}/specs/empirical-research.md: how an idea is tested before it is built
 ${job.workdir}/specs/memory.md holds facts and traps of this project, not decisions.
+SPEC-KIT (optional): if ${job.workdir}/.specify/ exists (spec.md, plan.md, constitution.md or memory/constitution.md), treat those as the project's starting spec, plan and standing principles. There is no required installer: only read the files when they are present.${job.specify ? '\nSPEC-KIT CONTENT ALREADY READ BY THE MAIN AGENT\n' + job.specify + '\n' : ''}
 ${job.decisions ? '\nDECISIONS ALREADY READ BY THE MAIN AGENT\n' + job.decisions + '\n' : ''}
 LANGUAGE OF THE DELIVERABLE
 ${job.language || 'the language of the goal'}
@@ -112,6 +131,10 @@ const PLAN = obj({
       hard: { type: 'boolean', description: 'true only when the task needs deep reasoning during implementation' },
     }),
   },
+  acceptanceTests: {
+    type: 'array', items: str,
+    description: 'paths (relative to workdir) of acceptance/criteria test files written or designated at plan time; these are locked read-only for implementers',
+  },
   clock,
 })
 
@@ -147,6 +170,15 @@ const VERDICT = obj({
       where: str, problem: str, fix: str,
       recurs: { type: 'string', description: 'id of a finding listed as fixed in an earlier round when this is materially the same defect back again; otherwise omit' },
     }, ['severity', 'category', 'where', 'problem', 'fix']),
+  },
+  criterionFlags: {
+    type: 'array',
+    description: 'criteria that are ambiguous or untestable as written; empty when every criterion is clear and checkable',
+    items: obj({
+      id: str,
+      flag: { type: 'string', enum: ['ambiguous', 'untestable'] },
+      note: str,
+    }),
   },
   clock,
 })
@@ -214,7 +246,33 @@ const trackFindings = (ledger, round, current, { passed = [], complete = true } 
 const fixedFindings = (ledger) => ledger.entries.filter(e => e.fixedAt).map(e => `${e.fid}: ${e.kind === 'criterion' ? `criterion ${e.id} failed in round ${e.firstRound}` : `${e.where}: ${e.problem}`} (fixed in round ${e.fixedAt})`)
 // recurrence:end
 
-const outOfBudget = () => budget.total && budget.remaining() < 60000
+// Pure-JS digest for locking criteria / acceptance-test manifests (no Node crypto in the Workflow sandbox).
+const fnv1a = (s) => {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(16).padStart(8, '0')
+}
+const stableCriteria = (cs) => (cs || []).map(c => ({
+  id: c.id, requirement: c.requirement, text: c.text, kind: c.kind, how: c.how,
+})).sort((a, b) => String(a.id).localeCompare(String(b.id)))
+const criteriaDigest = (cs) => fnv1a(JSON.stringify(stableCriteria(cs)))
+
+const outOfBudget = () => {
+  // Workflow token budget (always leave a small reserve for the final return).
+  if (budget.total && budget.remaining() < 60000) return true
+  if (USER_BUDGET?.tokens && budget.total) {
+    const spent = budget.total - budget.remaining()
+    if (spent >= USER_BUDGET.tokens - 60000) return true
+  }
+  // Optional USD budget when the host exposes budget.cost / budget.spentUsd.
+  const spentUsd = typeof budget.spentUsd === 'function' ? budget.spentUsd()
+    : (budget.cost != null ? Number(budget.cost) : null)
+  if (USER_BUDGET?.usd && spentUsd != null && Number.isFinite(spentUsd) && spentUsd >= USER_BUDGET.usd) return true
+  return false
+}
 const assumptions = []
 const history = []
 let changes = []
@@ -265,6 +323,7 @@ const spec = job.approved ? await agent(`The user has read and approved the spec
 ${BRIEF}`,
   { label: 'spec (approved)', phase: 'Spec', model: 'sonnet', schema: SPEC_OUT })
   : await agent(`You write the specification for this job. ${job.feedback && job.feedback.length ? 'A spec already exists at the path below. Amend it to cover the feedback and record each change under Changelog; keep existing ids stable.' : 'If a spec already exists at the path below, treat it as the user\'s decision: complete it, do not replace it.'} Inspect the working directory first. The spec is the only file you write.
+If ${job.workdir}/.specify/ exists, read its spec.md, plan.md and constitution (constitution.md or memory/constitution.md) first: use them as the starting point and standing project principles (fold the constitution into design constraints). Do not require any spec-kit tooling—only the files.
 
 ${BRIEF}
 
@@ -358,8 +417,9 @@ ${job.approved ? `
 3. Plan the fewest tasks that do the job, at most ${MAX_TASKS}. One task is right for most small jobs. Split only when parts are truly independent or need an order. Tasks in the same wave must not write the same file. Every criterion is covered by at least one task.
    Each implementer sees only the brief, the spec, your approach and its own task, so put design decisions and shared interfaces in the instructions.
 4. Write ${PLAN_FILE}: the approach, the tasks, and a table tracing requirement to criterion to task.
+5. Acceptance tests that lock the criteria for builders: where a criterion can be checked by a test, script or fixture, write (or point to) those files under the working directory and list every such path in acceptanceTests. Prefer small, deterministic checks. These files become read-only for implementers after the freeze. If a criterion is judged only by reading, it needs no file.
 
-Write no other files. The spec writer returned these criteria:
+Write no other product files. The spec writer returned these criteria:
 ${spec.criteria.map(c => `${c.id} (${c.requirement}) [${c.kind}] ${c.text} (check: ${c.how})`).join('\n')}`,
   { label: 'plan', phase: 'Plan', model: 'opus', effort: 'high', schema: PLAN })
 track('plan', 'Plan', 'opus', plan)
@@ -379,6 +439,24 @@ if (plan.specChanges.length) log(`Spec corrected before implementation: ${plan.s
 log(`Plan: ${plan.tasks.length} task(s) for ${plan.criteria.length} criteria`)
 
 const CRITERIA = plan.criteria.map(c => `${c.id} (${c.requirement}) [${c.kind}] ${c.text} (check: ${c.how})`).join('\n')
+const LOCK_FILE = `${SPEC_DIR}/criteria-lock.json`
+let criteriaLock = {
+  criteriaHash: criteriaDigest(plan.criteria),
+  files: Array.isArray(plan.acceptanceTests) ? plan.acceptanceTests.filter(Boolean) : [],
+  fileHashes: {},
+  revisions: [],
+}
+// Optional recorded revision from the main agent after a human review of the criteria/tests.
+if (job.criteriaRevision && typeof job.criteriaRevision === 'object') {
+  criteriaLock.revisions.push({
+    at: 'pre-run',
+    reason: String(job.criteriaRevision.reason || 'recorded revision'),
+    by: String(job.criteriaRevision.by || 'user'),
+  })
+  if (Array.isArray(job.criteriaRevision.acceptanceTests)) {
+    criteriaLock.files = job.criteriaRevision.acceptanceTests.filter(Boolean)
+  }
+}
 
 // Whoever is accountable for the result agrees to the criteria before anything is built.
 if (APPROVE_SPEC) {
@@ -398,7 +476,47 @@ if (APPROVE_SPEC) {
     agents,
     workdir: job.workdir,
     history,
+    criteriaLock: { criteriaHash: criteriaLock.criteriaHash, files: criteriaLock.files },
+    budget: USER_BUDGET,
   }
+}
+
+// ---------- Lock acceptance tests (after approval gate) ----------
+{
+  const LOCK_OUT = obj({
+    fileHashes: {
+      type: 'object',
+      description: 'map of relative path -> sha256 or content digest of each locked acceptance test file',
+      additionalProperties: str,
+    },
+    missing: strs,
+    note: str,
+    clock,
+  })
+  const locker = await agent(`Freeze the acceptance tests for this job. Implementers must not edit them afterwards.
+
+Working directory: ${job.workdir}
+Lock manifest to write: ${LOCK_FILE}
+Criteria digest (already computed): ${criteriaLock.criteriaHash}
+Acceptance test paths to lock:
+${list(criteriaLock.files)}
+
+1. For each path that exists, compute a stable content digest (sha256 if available, otherwise a strong checksum) and record path -> digest.
+2. Paths that do not exist go in missing (do not invent files).
+3. Write ${LOCK_FILE} as JSON: {"criteriaHash","files","fileHashes","revisions"} using the digest map you computed and revisions ${JSON.stringify(criteriaLock.revisions)}.
+4. Return fileHashes, missing and a short note.
+
+Do not modify the deliverable, the spec, or any file other than ${LOCK_FILE}.`,
+    { label: 'lock acceptance tests', phase: 'Plan', model: 'sonnet', schema: LOCK_OUT })
+  track('lock acceptance tests', 'Plan', 'sonnet', locker)
+  tick(locker)
+  if (locker && locker.fileHashes && typeof locker.fileHashes === 'object') {
+    criteriaLock.fileHashes = locker.fileHashes
+  }
+  if (locker && locker.missing && locker.missing.length) {
+    log(`Acceptance lock: missing files (criteria still hashed): ${locker.missing.join(', ')}`)
+  }
+  log(`Acceptance tests locked: criteria ${criteriaLock.criteriaHash.slice(0, 8)}… · ${Object.keys(criteriaLock.fileHashes).length} file(s)`)
 }
 
 // ---------- Implement ----------
@@ -425,6 +543,9 @@ ${t.instructions}
 Criteria this task must satisfy: ${t.covers.join(', ') || 'none directly'}
 
 Read the spec before you start. It is frozen: never edit it or the plan. If part of it is wrong, do the rest and report it in specProblems.
+LOCKED ACCEPTANCE TESTS (read-only — never edit, delete, weaken or regenerate these; any change must go through a recorded criteria review outside this loop)
+${list(criteriaLock.files)}
+Digest of frozen criteria: ${criteriaLock.criteriaHash}
 ${where}
 Check your own work before you finish, by running or opening it. Report only what you actually did.`
 const record = (t, label, w) => {
@@ -523,22 +644,47 @@ let escalation = null
 const crossLog = []
 const kindName = { content: 'content', output: 'output' }
 
-const validate = (kind) => {
+let cleanCheckout = job.workdir
+const prepareCleanCheckout = () => agent(`Prepare a CLEAN checkout of the delivered state for the usage validator. The implementer's working tree may be dirty; validation must run from a fresh copy.
+
+Working directory (delivered state): ${job.workdir}
+Scratch parent: use a system temp directory.
+
+Preferred method when ${job.workdir} is a git repository with at least one commit:
+  git worktree add --detach <temp>/factory-validate-<round> HEAD
+  (or git clone --local / git checkout of the current HEAD into the temp dir)
+If git is unavailable or the directory is not a repo, copy the tree with tar or cp -R, excluding node_modules/.git if needed for speed but keeping the deliverable and locked acceptance tests.
+
+Do not modify ${job.workdir}. Return the absolute path of the clean copy in summary as a single line path, files: [that path].`,
+  { label: `prepare clean checkout · round ${round}`, phase: 'Validate', model: 'sonnet', schema: WORK })
+
+const validate = (kind, root) => {
   const mine = plan.criteria.filter(c => c.kind === kind)
+  const rootNote = kind === 'output'
+    ? `CLEAN CHECKOUT (validate only from here, not the implementer's dirty tree): ${root}
+Open, build, run and exercise the result from this checkout. Run the locked acceptance tests from here too.`
+    : `Working directory: ${job.workdir}`
   const role = kind === 'content'
     ? `You review CONTENT. Read the deliverable itself, in full where that is practical. Look for what is wrong, missing, unsupported or unfaithful to the goal: false claims, logic errors, unhandled cases, contradictions, padding. Check facts against their sources.`
-    : `You validate the FINAL OUTPUT. Use it the way its recipient would: run it, build it, run its tests, open or render the file and look at the rendered result. Try realistic and awkward inputs. Reading the source is not evidence that it works.${MUTATE ? `
+    : `You validate the FINAL OUTPUT from a clean checkout. Use it the way its recipient would: run it, build it, run its tests, open or render the file and look at the rendered result. Try realistic and awkward inputs. Reading the source in the dirty implementer tree is not evidence that it works.${MUTATE ? `
 If the project has its own tests, also check that those tests would notice a bug: run
-  python3 "${MUTATE}" "${job.workdir}" --budget 420 --report "${QUALITY}"
+  python3 "${MUTATE}" "${root}" --budget 420 --report "${QUALITY}"
 It plants small bugs (Stryker for JavaScript/TypeScript, mutmut for Python) and prints a mutation score, or "skipped" with the reason when the tool is not installed. Never install anything. Report the score in the evidence of the output criteria that rely on tests. A surviving mutant is a minor issue unless it shows that a criterion is not really tested; it is not a failure by itself.` : ''}`
   return agent(`${role}
 
+${rootNote}
+
 You did not make this work and owe it no benefit of the doubt, but report only defects you can demonstrate. Do not modify the deliverable or the spec; put scratch files in a temp directory. The spec and plan files are working documents, not part of the deliverable. Judge against the spec and the criteria below; if the spec file and this list differ, this list wins.
+
+If a criterion is ambiguous (two reasonable readings would disagree on pass/fail) or untestable as written, still return a verdict if you can, and also list it in criterionFlags with flag "ambiguous" or "untestable" and a short note.
 
 ${BRIEF}
 
 CRITERIA TO JUDGE (return one result for every id)
 ${mine.map(c => `${c.id} ${c.text} (check: ${c.how})`).join('\n') || 'none; report issues only'}
+
+LOCKED ACCEPTANCE TESTS (must still match the freeze; do not edit them)
+${list(criteriaLock.files)}
 
 WHAT THE IMPLEMENTERS SAY THEY DID (claims, not evidence)
 ${list(changes)}
@@ -555,9 +701,50 @@ Issue severity: blocker = unusable or wrong; major = the person who asked would 
     { label: `validate ${kindName[kind]} · round ${round}`, phase: 'Validate', model: kind === 'content' ? 'opus' : 'sonnet', effort: kind === 'content' ? 'high' : 'medium', schema: VERDICT })
 }
 
+const VERIFY_LOCK = obj({
+  ok: { type: 'boolean', description: 'true only when every locked file still matches its digest and the criteria hash is unchanged' },
+  criteriaHashNow: str,
+  mismatches: strs,
+  note: str,
+  clock,
+})
+const verifyAcceptanceLock = () => agent(`Verify that locked acceptance tests were not edited by implementers.
+
+Working directory: ${job.workdir}
+Lock file: ${LOCK_FILE}
+Expected criteria hash: ${criteriaLock.criteriaHash}
+Expected file digests:
+${Object.entries(criteriaLock.fileHashes).map(([p, h]) => `- ${p}: ${h}`).join('\n') || '- none'}
+
+Recompute digests the same way as the lock step. ok is false if any file changed, appeared when it should not, or disappeared when it was locked. Do not modify any file.`,
+  { label: `verify acceptance lock · round ${round}`, phase: 'Validate', model: 'sonnet', schema: VERIFY_LOCK })
+
+
+let criterionFlags = []
+let specDiagnosis = null
+let lockViolation = null
+
 while (round < MAX_ROUNDS) {
-  if (outOfBudget()) { status = 'budget'; log('Stopping: token budget almost exhausted'); break }
+  if (outOfBudget()) {
+    status = 'budget'
+    const tip = USER_BUDGET?.usd ? `USD budget ($${USER_BUDGET.usd})` : USER_BUDGET?.tokens ? `token budget (${USER_BUDGET.tokens})` : 'token budget'
+    log(`Stopping: ${tip} reached or nearly exhausted. Clear verdict: out of budget.`)
+    break
+  }
   round++
+
+  // Reject edits to locked acceptance tests before spending a validation round.
+  if (criteriaLock.files.length || Object.keys(criteriaLock.fileHashes).length) {
+    const verified = await verifyAcceptanceLock()
+    track(`verify acceptance lock · round ${round}`, 'Validate', 'sonnet', verified)
+    tick(verified)
+    if (verified && verified.ok === false) {
+      lockViolation = verified
+      status = 'criteria_tampered'
+      log(`Stopping: locked acceptance tests were edited (${(verified.mismatches || []).join('; ') || verified.note || 'digest mismatch'})`)
+      break
+    }
+  }
 
 const CROSS = obj({
   harness: { type: 'string', description: 'the external harness that reviewed: opencode, codex, gemini, or "claude (fallback)"' },
@@ -604,13 +791,22 @@ ${crossSteps}${manualSteps}
 Do not modify the deliverable or the spec. Return harness, model and one result for every criterion id.`,
   { label: `cross-validate · round ${round}`, phase: 'Validate', model: 'sonnet', effort: 'medium', schema: CROSS })
 
-  const [content, output, cross] = await parallel([() => validate('content'), () => validate('output'), () => crossValidate()])
+  const prepared = await prepareCleanCheckout()
+  track(`prepare clean checkout · round ${round}`, 'Validate', 'sonnet', prepared)
+  tick(prepared)
+  cleanCheckout = (prepared && prepared.files && prepared.files[0]) || (prepared && prepared.summary && prepared.summary.trim().split(/\s+/).pop()) || job.workdir
+  if (prepared) log(`Round ${round}: usage validator clean checkout → ${cleanCheckout}`)
+
+  const [content, output, cross] = await parallel([() => validate('content', job.workdir), () => validate('output', cleanCheckout), () => crossValidate()])
   const verdicts = { content, output }
   track(`validate content · round ${round}`, 'Validate', 'opus', content)
   track(`validate output · round ${round}`, 'Validate', 'sonnet', output)
   track(`cross-validate · round ${round}`, 'Validate', cross && !cross.fallback ? cross.harness : 'sonnet', cross)
   tick(cross)
   tick(content); tick(output)
+  for (const v of [content, output, cross]) {
+    if (v && Array.isArray(v.criterionFlags)) criterionFlags.push(...v.criterionFlags.map(f => ({ ...f, round })))
+  }
 
   // A missing verdict counts as unverified, never as a pass.
   const criteria = plan.criteria.map(c => {
@@ -703,6 +899,7 @@ ${list(open)}
 
 Fix every defect at its cause, without breaking what already passes. Reproduce each one first and check it again afterwards. An unverified criterion needs whatever would let it be verified.
 The spec is frozen: never edit it. If a criterion itself is wrong or impossible, report it in specProblems.
+LOCKED ACCEPTANCE TESTS (never edit or weaken): ${list(criteriaLock.files)}
 Do not weaken tests, checks or claims just to obtain a pass. If a defect is mistaken, leave the work as it is and explain why in the summary.`,
     { label: fixLabel, phase: 'Fix', model: escalate ? 'opus' : 'sonnet', schema: WORK })
   const f = track(fixLabel, 'Fix', escalate ? 'opus' : 'sonnet', fixed)
@@ -730,8 +927,11 @@ ${list(back.map(r => `${r.fid}: first reported in round ${r.firstRound}, fixed i
 ROUND HISTORY
 ${list(history.map(h => `round ${h.round}: ${h.passed}/${h.total} criteria pass; defects: ${h.defects.map(d => short(d, 160)).join(' | ') || 'none'}${h.fix ? `; fix: ${short(h.fix, 300)}` : ''}`))}
 
-Read the relevant code or content. Explain the most likely structural cause in a few sentences: which design choice, requirement, criterion or assumption makes the fixes undo each other or fail to hold. Then give 2 to 4 options for the person, each with its cost and risk, for example: change the approach, change or drop a criterion, supply a missing fact, accept the current state.`,
-    { label: 'diagnose recurrence', phase: 'Validate', model: 'opus', effort: 'high', schema: obj({ cause: str, options: strs, clock }) })
+CRITERION FLAGS FROM VALIDATORS
+${list(criterionFlags.map(f => `${f.id} [${f.flag}] (round ${f.round}): ${f.note}`))}
+
+Read the relevant code or content. First ask whether the frozen spec or a criterion is the real problem (ambiguous, untestable, contradictory, or aiming at the wrong outcome). Then explain the most likely structural cause. Then give 2 to 4 options for the person, each with its cost and risk.`,
+    { label: 'diagnose recurrence', phase: 'Validate', model: 'opus', effort: 'high', schema: obj({ specIsProblem: { type: 'boolean' }, cause: str, options: strs, clock }) })
   track('diagnose recurrence', 'Validate', 'opus', diag)
   tick(diag)
   escalation = {
@@ -740,9 +940,56 @@ Read the relevant code or content. Explain the most likely structural cause in a
     maxRounds: MAX_ROUNDS,
     cause: diag ? diag.cause : 'not diagnosed: the diagnosis agent did not report',
     options: diag ? diag.options : ['change the approach', 'correct or drop the criterion that keeps failing', 'accept the current state and report what does not pass'],
+    specIsProblem: !!(diag && diag.specIsProblem),
   }
   log(`Stopped after round ${round}/${MAX_ROUNDS}: ${back.length} finding(s) came back after a fix. Handing the decision to the user.`)
 }
+
+// Spec-first diagnosis when the loop ends without a pass (exhausted rounds, budget, stall, or tampered tests).
+if (['max_rounds', 'budget', 'stalled', 'criteria_tampered', 'recurring'].includes(status)) {
+  const diag = await agent(`The build loop stopped with status "${status}" before every acceptance criterion passed. Diagnose whether the FROZEN SPEC or CRITERIA are the problem before suggesting more implementation. Do not change any file.
+
+${BRIEF}
+
+APPROACH
+${plan.approach}
+
+ACCEPTANCE CRITERIA
+${CRITERIA}
+
+OPEN ISSUES
+${list(state.open)}
+
+CRITERION FLAGS FROM VALIDATORS (ambiguous / untestable)
+${list(criterionFlags.map(f => `${f.id} [${f.flag}] (round ${f.round}): ${f.note}`))}
+
+ROUND HISTORY
+${list(history.map(h => `round ${h.round}: ${h.passed}/${h.total} pass; ${h.defects.map(d => short(d, 120)).join(' | ') || 'none'}`))}
+${lockViolation ? `\nLOCK VIOLATION\n${lockViolation.note || ''}\n${list(lockViolation.mismatches || [])}\n` : ''}
+
+Return: whether the spec/criteria are at fault (specIsProblem), which criterion ids are implicated, a short diagnosis, and 2 to 4 options (revise criteria, clarify, accept partial, change approach, restore locked tests, raise budget, …).`,
+    { label: 'diagnose spec', phase: 'Validate', model: 'opus', effort: 'high',
+      schema: obj({ specIsProblem: { type: 'boolean' }, implicatedCriteria: strs, diagnosis: str, options: strs, clock }) })
+  track('diagnose spec', 'Validate', 'opus', diag)
+  tick(diag)
+  specDiagnosis = diag ? {
+    status,
+    specIsProblem: !!diag.specIsProblem,
+    implicatedCriteria: diag.implicatedCriteria || [],
+    diagnosis: diag.diagnosis,
+    options: diag.options || [],
+  } : { status, specIsProblem: null, implicatedCriteria: [], diagnosis: 'not diagnosed', options: [] }
+  if (specDiagnosis.specIsProblem) log(`Spec-first diagnosis: the frozen criteria look at fault — ${short(specDiagnosis.diagnosis)}`)
+  else log(`Spec-first diagnosis: ${short(specDiagnosis.diagnosis || 'recorded')}`)
+}
+
+// Rough cost attribution: equal split of run spend across criteria when the host exposes totals (cockpit may refine).
+const spentTokens = budget.total ? Math.max(0, budget.total - budget.remaining()) : null
+const criterionCosts = plan.criteria.map(c => ({
+  id: c.id,
+  tokens: spentTokens != null ? Math.round(spentTokens / Math.max(1, plan.criteria.length)) : null,
+  estimate: true,
+}))
 
 return {
   status,
@@ -767,4 +1014,11 @@ return {
   blindBuilds,
   crossModel: crossLog,
   qualityPath: QUALITY,
+  criteriaLock,
+  criterionFlags,
+  specDiagnosis,
+  lockViolation,
+  cleanCheckout,
+  budget: USER_BUDGET,
+  criterionCosts,
 }

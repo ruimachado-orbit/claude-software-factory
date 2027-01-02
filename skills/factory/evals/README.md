@@ -9,7 +9,7 @@ They answer one question: does the factory still do what it used to, after a cha
 
 ## Running them
 
-1. `python3 ${CLAUDE_SKILL_DIR}/evals/evals.py check`. Stop if a grader is broken. No agents are used.
+1. `python3 ${CLAUDE_SKILL_DIR}/evals/evals.py check` (or `gate`) proves the graders: solution passes, untouched start fails. No agents are used. CI runs `evals.py gate --min-pass-rate 1.0`. With `--batch <id>` after a graded run, `gate` also fails when the suite pass rate is below the threshold.
 2. Tell the user how many trials will run. Each is a complete factory run: at least 5 agents, several minutes and, going by past runs, one to two dollars at API prices. Default: 3 trials of every task. With `--trials 1`, or `--task <id>`, it is a quick look and not a measurement. If the user did not choose a size and the default means more than 6 trials, ask first.
 3. `python3 ${CLAUDE_SKILL_DIR}/evals/evals.py prepare [options]` prints `scriptPath` and `args`: pass them to Workflow exactly as printed.
 4. When it ends: `python3 ${CLAUDE_SKILL_DIR}/evals/evals.py grade <batch> <output-file>`. Exit code 1 means a regression.
