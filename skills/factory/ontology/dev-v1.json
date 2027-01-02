@@ -1,0 +1,127 @@
+{
+  "id": "dev-v1",
+  "title": "Software development ontology for the Factory memory graph",
+  "description": "Typed vocabulary of the entities and relations a Factory run produces. The graph is a property graph: every node has a class from 'classes' and every link a relation from 'relations'. No personal content, titles, paths or evidence texts belong in shared-memory documents; only generalised lessons, metrics and enums.",
+  "classes": {
+    "project": {
+      "label": "Project",
+      "description": "Repository or workspace a run targets."
+    },
+    "run": {
+      "label": "Run",
+      "description": "One /factory run, from the request to the delivery verdict."
+    },
+    "role": {
+      "label": "Role",
+      "description": "Agent role in a phase: spec, plan, implement, validate, fix."
+    },
+    "criterion": {
+      "label": "Criterion",
+      "description": "Acceptance criterion the spec is judged against."
+    },
+    "finding": {
+      "label": "Finding",
+      "description": "Failed criterion or issue raised while validating a delivery."
+    },
+    "decision": {
+      "label": "Decision",
+      "description": "Delivery outcome of a run and the human verdict, accept or reject."
+    },
+    "lesson": {
+      "label": "Lesson",
+      "description": "Generalised rule learned from a run's evidence."
+    },
+    "check": {
+      "label": "Check",
+      "description": "Executable check that enforces a lesson: test, lint rule, type or hook."
+    },
+    "note": {
+      "label": "Note",
+      "description": "Claude note or project decision file."
+    },
+    "topic": {
+      "label": "Topic",
+      "description": "Technology, language or work topic tag."
+    }
+  },
+  "relations": {
+    "targets": {
+      "from": ["run"],
+      "to": ["project"],
+      "description": "The run works on this project."
+    },
+    "worked on": {
+      "from": ["role"],
+      "to": ["run"],
+      "description": "An agent in this role worked on the run; count is the number of agents."
+    },
+    "has criterion": {
+      "from": ["run"],
+      "to": ["criterion"],
+      "description": "The run's spec includes this acceptance criterion."
+    },
+    "yields": {
+      "from": ["run"],
+      "to": ["finding"],
+      "description": "Validation of the run produced this finding."
+    },
+    "about": {
+      "from": ["finding"],
+      "to": ["criterion"],
+      "description": "A failed criterion finding judges this criterion."
+    },
+    "verdict": {
+      "from": ["run"],
+      "to": ["decision"],
+      "description": "The run ended with this decision."
+    },
+    "topic": {
+      "from": ["lesson"],
+      "to": ["topic"],
+      "description": "The lesson is tagged with this topic."
+    },
+    "learned in": {
+      "from": ["lesson"],
+      "to": ["run", "project"],
+      "description": "The lesson was learned in this run or project."
+    },
+    "used in": {
+      "from": ["lesson"],
+      "to": ["run", "project"],
+      "description": "The lesson was recalled and applied in this run or project."
+    },
+    "evidenced by": {
+      "from": ["lesson"],
+      "to": ["run", "finding", "criterion"],
+      "description": "The lesson cites this run, finding or criterion as evidence."
+    },
+    "enforced by": {
+      "from": ["lesson"],
+      "to": ["check"],
+      "description": "A check replaced the lesson prompt text."
+    },
+    "note of": {
+      "from": ["note"],
+      "to": ["project"],
+      "description": "The note belongs to this project."
+    },
+    "linked to": {
+      "from": ["note"],
+      "to": ["note"],
+      "description": "Wiki link between two notes."
+    }
+  },
+  "lesson": {
+    "required": ["rule", "when", "evidence", "tags", "wins", "losses", "status"],
+    "optional": ["ontology", "enforcedAs", "evidenceRefs", "appliesTo"],
+    "status": ["active", "retired", "enforced"],
+    "appliesTo": ["stages", "languages", "kinds"],
+    "evidenceRefs": "Artifact-safe ids: runs/<first 15 characters of the run id>, finding or criterion ids."
+  },
+  "run": {
+    "required": ["startedAt", "verdict", "project", "machine"],
+    "optional": ["ontology", "kind", "test", "deliveredAt", "leadTime", "totalTime", "rounds", "agentsOk", "agentsJudged", "agentsTotal", "firstPass", "tokens", "cost", "roles", "defects", "lessonsUsed", "lessonsLearned", "human"],
+    "verdict": ["running", "delivered", "partial", "blocked", "failed", "stopped", "passed"],
+    "human": ["accept", "accepted", "reject", "rejected"]
+  }
+}
