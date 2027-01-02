@@ -107,6 +107,8 @@ def result(a):
         "criteria": res.get("criteria", []),
         "openIssues": res.get("openIssues", []),
         "history": res.get("history", []),
+        "assumptionChecks": res.get("assumptionChecks", []),
+        "recurring": res.get("recurring"),
         "agents": agents,
         "tokens": raw.get("totalTokens", 0),
     }

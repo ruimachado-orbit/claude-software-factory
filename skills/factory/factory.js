@@ -20,6 +20,11 @@ const PLAN_FILE = SPEC.replace(/[^/]*$/, 'plan.md')
 const SPEC_DIR = SPEC.replace(/[^/]*$/, '').replace(/\/$/, '')
 const QUALITY = `${SPEC_DIR}/quality.json`
 const MUTATE = job.mutate || ''
+// Recurring-finding stop is on by default; pass stopOnRecurring: false (CLI --no-stop-on-recurring) to disable.
+const STOP_ON_RECURRING = job.stopOnRecurring !== false && job.stopOnRecurring !== 'false'
+// Acceptance-criteria approval gate; off by default. --approve-spec sets approveSpec; resume with specApproved: true.
+const APPROVE_SPEC = !!(job.approveSpec && job.approveSpec !== 'false')
+const SPEC_APPROVED = !!(job.specApproved && job.specApproved !== 'false')
 const list = xs => (xs && xs.length ? xs.map(x => `- ${x}`).join('\n') : '- none')
 const str = { type: 'string' }
 const strs = { type: 'array', items: str }
@@ -27,7 +32,70 @@ const obj = (properties, required = Object.keys(properties)) => ({ type: 'object
 
 const clock = { type: 'integer', description: 'output of `date +%s`, run as your very last command' }
 
-const BRIEF = `GOAL
+// Recurring-finding helpers (keep in sync with findings.js, which has the unit tests).
+const normalizeFindingText = (text) => String(text || '')
+  .toLowerCase()
+  .normalize('NFKD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/['’`]/g, "'")
+  .replace(/[^\p{L}\p{N}\s'./:_+-]+/gu, ' ')
+  .replace(/\s+/g, ' ')
+  .replace(/[.]+$/g, '')
+  .trim()
+  .slice(0, 180)
+const findingSignature = (finding) => {
+  if (!finding || typeof finding !== 'object') return ''
+  if (finding.reviewerJudgedSame) return `judge:${normalizeFindingText(finding.reviewerJudgedSame)}`
+  const category = normalizeFindingText(finding.category || '')
+  if (finding.id || finding.kind === 'criterion') {
+    const id = String(finding.id || '').trim() || 'unknown'
+    const head = normalizeFindingText(finding.problem || finding.evidence || finding.text || '')
+    return `criterion:${id}|${category}|${head.slice(0, 80)}`
+  }
+  const where = normalizeFindingText(finding.where || '')
+  const problem = normalizeFindingText(finding.problem || '')
+  return `issue:${category}|${where.slice(0, 60)}|${problem.slice(0, 100)}`
+}
+const signaturesFromRound = ({ criteria = [], issues = [] } = {}) => {
+  const out = []
+  for (const c of criteria) {
+    if (!c || c.verdict === 'pass') continue
+    out.push(findingSignature({ kind: 'criterion', id: c.id, category: c.category, problem: c.evidence || c.text, text: c.text }))
+  }
+  for (const i of issues) {
+    if (!i || i.severity === 'minor') continue
+    out.push(findingSignature({ kind: 'issue', category: i.category, where: i.where, problem: i.problem }))
+  }
+  return [...new Set(out.filter(Boolean))]
+}
+const signaturesMatch = (a, b) => {
+  if (!a || !b) return false
+  if (a === b) return true
+  const ca = a.match(/^criterion:([^|]+)\|/)
+  const cb = b.match(/^criterion:([^|]+)\|/)
+  return !!(ca && cb && ca[1] === cb[1])
+}
+const detectRecurringFindings = (fixedSignatures, currentSignatures) => {
+  const fixed = [...(fixedSignatures || [])].filter(Boolean)
+  const current = [...(currentSignatures || [])].filter(Boolean)
+  if (!fixed.length || !current.length) return []
+  return [...new Set(current.filter(cur => fixed.some(prev => signaturesMatch(prev, cur))))]
+}
+const recurringSummary = ({ recurred, round, maxRounds, open = [] } = {}) => ({
+  whatRecurred: recurred || [],
+  roundsUsed: round || 0,
+  roundsRemaining: Math.max(0, (maxRounds || 0) - (round || 0)),
+  likelyCause: 'The same finding returned after a fix, which usually means the structure or approach is wrong; another local patch is unlikely to settle it.',
+  options: [
+    'Change the approach or architecture, then relaunch with feedback naming the structural change.',
+    'Correct or drop a wrong criterion if the finding shows the acceptance bar itself is the problem.',
+    'Supply a missing fact, API, or decision the fix could not invent, then relaunch.',
+    'Accept a partial result and finish the rest by hand.',
+  ],
+  openIssues: open,
+})
+
+let BRIEF = `GOAL
 ${job.goal}
 
 THE USER'S OWN WORDS
@@ -82,6 +150,19 @@ const CRITERIA_SCHEMA = {
 const REQUIREMENTS = { type: 'array', minItems: 1, items: obj({ id: { type: 'string', description: 'R1, R2, ...' }, text: str }) }
 
 const SPEC_OUT = obj({ requirements: REQUIREMENTS, criteria: CRITERIA_SCHEMA, assumptions: strs, clock })
+
+const ASSUMPTION_CHECK = obj({
+  checks: {
+    type: 'array',
+    items: obj({
+      assumption: str,
+      status: { type: 'string', enum: ['confirmed', 'wrong', 'unverifiable'] },
+      evidence: { type: 'string', description: 'what you opened or ran, or why it cannot be checked' },
+      correction: { type: 'string', description: 'corrected statement when status is wrong; otherwise empty' },
+    }),
+  },
+  clock,
+})
 
 const PLAN = obj({
   specChanges: { type: 'array', items: str, description: 'corrections you made to the spec; empty if it was sound' },
@@ -183,7 +264,13 @@ const absorb = (w) => {
 
 // ---------- Spec ----------
 phase('Spec')
-const spec = await agent(`You write the specification for this job. ${job.feedback && job.feedback.length ? 'A spec already exists at the path below. Amend it to cover the feedback and record each change under Changelog; keep existing ids stable.' : 'If a spec already exists at the path below, treat it as the user\'s decision: complete it, do not replace it.'} Inspect the working directory first. The spec is the only file you write.
+const specPrompt = SPEC_APPROVED
+  ? `The user already approved the specification at the path below. Read it and return its requirements, acceptance criteria and assumptions exactly as they stand. Do not rewrite the file unless a section is missing its heading; never change the meaning of an approved criterion. Inspect the working directory only as needed to understand the paths named in the spec.
+
+${BRIEF}
+
+Return the requirements and criteria from ${SPEC} unchanged.`
+  : `You write the specification for this job. ${job.feedback && job.feedback.length ? 'A spec already exists at the path below. Amend it to cover the feedback and record each change under Changelog; keep existing ids stable.' : 'If a spec already exists at the path below, treat it as the user\'s decision: complete it, do not replace it.'} Inspect the working directory first. The spec is the only file you write.
 
 ${BRIEF}
 
@@ -192,6 +279,9 @@ ${list(job.criteria)}
 
 COMMANDS THAT MUST SUCCEED (cover each with an output criterion)
 ${list(job.checks)}
+
+ASSUMPTIONS ALREADY MADE BY THE MAIN AGENT (include each in the Assumptions section, refined only to make it precise)
+${list(job.assumptions)}
 
 Write ${SPEC} in ${job.language ? `the language described as "${job.language}"` : "the language of the user's words"}, short enough to be read in a few minutes, with these sections:
 1. Problem and user: who needs this and what they will do with it.
@@ -205,14 +295,82 @@ Write ${SPEC} in ${job.language ? `the language described as "${job.language}"` 
 6. Assumptions.
 7. Changelog.
 
-Do not add requirements nobody asked for. Return the same requirements and criteria you wrote in the file.`,
-  { label: 'spec', phase: 'Spec', model: 'opus', effort: 'high', schema: SPEC_OUT })
+Do not add requirements nobody asked for. Return the same requirements and criteria you wrote in the file.`
+const spec = await agent(specPrompt, { label: 'spec', phase: 'Spec', model: 'opus', effort: 'high', schema: SPEC_OUT })
 track('spec', 'Spec', 'opus', spec)
 if (!spec) return { status: 'error', reason: 'the spec writer did not return a spec', workdir: job.workdir, specPath: SPEC, agents, history }
 tick(spec)
 specAt = latest
-assumptions.push(...spec.assumptions)
+assumptions.push(...(job.assumptions || []), ...spec.assumptions)
 log(`Spec written: ${spec.requirements.length} requirements, ${spec.criteria.length} criteria · ${SPEC}`)
+
+// ---------- Assumptions check (before plan / freeze) ----------
+const toCheck = [...new Set([...(job.assumptions || []), ...spec.assumptions].map(a => String(a || '').trim()).filter(Boolean))]
+let assumptionChecks = []
+if (toCheck.length) {
+  const checked = await agent(`You verify assumptions about the existing project before any plan is frozen. You did not write the spec.
+
+${BRIEF}
+
+ASSUMPTIONS TO VERIFY
+${list(toCheck)}
+
+For each assumption, inspect the working directory (read files, list paths, run read-only commands). Do not modify any file.
+Mark each one:
+- confirmed: the codebase or project files support it; cite what you opened.
+- wrong: the codebase contradicts it; give a corrected statement in "correction".
+- unverifiable: nothing in the tree can prove or disprove it (missing dependency, external service, private knowledge); say why.
+
+Return one check for every assumption above, in the same order.`,
+    { label: 'check assumptions', phase: 'Plan', model: 'sonnet', effort: 'medium', schema: ASSUMPTION_CHECK })
+  track('check assumptions', 'Plan', 'sonnet', checked)
+  tick(checked)
+  if (checked && checked.checks) {
+    assumptionChecks = checked.checks
+    const wrong = assumptionChecks.filter(c => c.status === 'wrong')
+    const unverifiable = assumptionChecks.filter(c => c.status === 'unverifiable')
+    const confirmed = assumptionChecks.filter(c => c.status === 'confirmed')
+    if (wrong.length) {
+      for (const w of wrong) {
+        const next = (w.correction || '').trim()
+        if (!next) continue
+        const idx = assumptions.indexOf(w.assumption)
+        if (idx >= 0) assumptions[idx] = next
+        else assumptions.push(next)
+      }
+      BRIEF += `
+
+CORRECTED ASSUMPTIONS (earlier brief was wrong about the existing code; use these)
+${wrong.map(w => `- was: ${w.assumption}\n  now: ${w.correction || '(see evidence)'}\n  evidence: ${w.evidence || ''}`).join('\n')}
+`
+      log(`Assumptions corrected: ${wrong.length}`)
+    }
+    if (confirmed.length) log(`Assumptions confirmed: ${confirmed.length}`)
+    if (unverifiable.length) log(`Assumptions unverifiable: ${unverifiable.length}`)
+  } else {
+    log('Assumptions check did not return; continuing with the draft brief')
+  }
+} else {
+  log('No assumptions to verify before planning')
+}
+
+// Optional gate: pause after the draft spec (and assumption check) for the user to approve or edit.
+if (APPROVE_SPEC && !SPEC_APPROVED) {
+  log('Pausing for acceptance-criteria approval (--approve-spec)')
+  return {
+    status: 'spec_approval',
+    reason: 'Acceptance criteria are drafted; approve or edit them before the build starts',
+    workdir: job.workdir,
+    specPath: SPEC,
+    requirements: spec.requirements,
+    criteria: spec.criteria,
+    assumptions: [...new Set(assumptions)],
+    assumptionChecks,
+    unverifiableAssumptions: assumptionChecks.filter(c => c.status === 'unverifiable'),
+    agents,
+    history,
+  }
+}
 
 // ---------- Plan ----------
 phase('Plan')
@@ -220,7 +378,7 @@ const plan = await agent(`You did not write the spec. First challenge it, then p
 
 ${BRIEF}
 
-1. Read the spec and compare it with the user's own words and the goal. Look for a requirement that is missing, invented, contradictory or impossible, and for a criterion that cannot be checked or would pass on bad work. Correct the spec file directly and note each correction under Changelog. If it is sound, leave it alone. From here on the spec is frozen.
+1. Read the spec and compare it with the user's own words and the goal. Look for a requirement that is missing, invented, contradictory or impossible, and for a criterion that cannot be checked or would pass on bad work. ${SPEC_APPROVED ? 'The user already approved these acceptance criteria: do not change their meaning. You may only fix a criterion that is literally uncheckable, and note that under Changelog.' : 'Correct the spec file directly and note each correction under Changelog. If it is sound, leave it alone.'} From here on the spec is frozen.
 2. Return the final requirements and criteria exactly as they stand in the file.
 3. Plan the fewest tasks that do the job, at most ${MAX_TASKS}. One task is right for most small jobs. Split only when parts are truly independent or need an order. Tasks in the same wave must not write the same file. Every criterion is covered by at least one task.
    Each implementer sees only the brief, the spec, your approach and its own task, so put design decisions and shared interfaces in the instructions.
@@ -230,7 +388,7 @@ Write no other files. The spec writer returned these criteria:
 ${spec.criteria.map(c => `${c.id} (${c.requirement}) [${c.kind}] ${c.text} (check: ${c.how})`).join('\n')}`,
   { label: 'plan', phase: 'Plan', model: 'opus', effort: 'high', schema: PLAN })
 track('plan', 'Plan', 'opus', plan)
-if (!plan) return { status: 'error', reason: 'the planner did not return a plan', workdir: job.workdir, specPath: SPEC, agents, history }
+if (!plan) return { status: 'error', reason: 'the planner did not return a plan', workdir: job.workdir, specPath: SPEC, agents, history, assumptionChecks }
 tick(plan)
 
 const ids = new Set()
@@ -363,6 +521,8 @@ let status = 'max_rounds'
 let previous = []
 let round = 0
 let pendingFix = null
+let pendingFixedSignatures = [] // signatures a fix agent was just asked to clear
+let recurring = null
 const kindName = { content: 'content', output: 'output' }
 
 const validate = (kind) => {
@@ -470,17 +630,25 @@ const crossLog = []
   const issues = [content, output].filter(Boolean).flatMap(v => v.issues).concat(cross ? (cross.issues || []).map(i => ({ ...i, where: `${i.where} (cross review)` })) : [])
   const failing = criteria.filter(c => c.verdict !== 'pass')
   const serious = issues.filter(i => i.severity !== 'minor')
+  // Attach categories from validator results onto criteria for signature building.
+  for (const c of criteria) {
+    const v = verdicts[c.kind]
+    const r = v && v.results.find(x => x.id === c.id)
+    if (r && r.category) c.category = r.category
+  }
   const open = [
     ...failing.map(c => `${c.id} ${c.verdict}: ${c.text}. Evidence: ${c.evidence}`),
     ...serious.map(i => `${i.severity} at ${i.where}: ${i.problem}. Suggested fix: ${i.fix}`),
     ...(round === 1 ? incomplete.map(t => `Task not completed, its implementer failed: ${t}`) : []),
     ...(content && output ? [] : ['A validator failed to report, so this round is incomplete']),
   ]
+  const roundSignatures = signaturesFromRound({ criteria, issues })
   state = { criteria, open, minor: issues.filter(i => i.severity === 'minor').map(i => `${i.where}: ${i.problem}`) }
   history.push({
     round, passed: criteria.length - failing.length, total: criteria.length, seriousIssues: serious.length,
     verdicts: Object.fromEntries(criteria.map(c => [c.id, c.verdict])),
     defects: open.map(x => short(x, 400)),
+    findingSignatures: roundSignatures,
   })
 
   // An implementer succeeds when everything its task covers passes on the first validation.
@@ -497,7 +665,21 @@ const crossLog = []
   serious.forEach(i => log(`! ${short(`${i.where}: ${i.problem}`)}`))
   scoreboard()
 
-  if (!open.length) { status = 'passed'; break }
+  if (!open.length) { status = 'passed'; pendingFixedSignatures = []; break }
+
+  // Same finding after a fix: stop and hand the question to a person (on by default).
+  if (STOP_ON_RECURRING && pendingFixedSignatures.length) {
+    const hit = detectRecurringFindings(pendingFixedSignatures, roundSignatures)
+    if (hit.length) {
+      recurring = recurringSummary({ recurred: hit, round, maxRounds: MAX_ROUNDS, open })
+      history[history.length - 1].recurring = hit
+      status = 'recurring'
+      log(`Stopping: ${hit.length} finding(s) recurred after a fix · handing off before spending remaining rounds`)
+      pendingFixedSignatures = []
+      break
+    }
+  }
+  pendingFixedSignatures = []
 
   plan.criteria.forEach(c => { failStreak[c.id] = failing.some(f => f.id === c.id) ? (failStreak[c.id] || 0) + 1 : 0 })
   const worst = Math.max(0, ...Object.values(failStreak))
@@ -534,8 +716,13 @@ The spec is frozen: never edit it. If a criterion itself is wrong or impossible,
 Do not weaken tests, checks or claims just to obtain a pass. If a defect is mistaken, leave the work as it is and explain why in the summary.`,
     { label: fixLabel, phase: 'Fix', model: escalate ? 'opus' : 'sonnet', schema: WORK })
   const f = track(fixLabel, 'Fix', escalate ? 'opus' : 'sonnet', fixed)
-  if (fixed) { history[history.length - 1].fix = short(fixed.summary, 600); absorb(fixed); f.ok = null; pendingFix = f }
-  else log(`Round ${round}: the fix agent failed, validating again`)
+  if (fixed) {
+    history[history.length - 1].fix = short(fixed.summary, 600)
+    absorb(fixed)
+    f.ok = null
+    pendingFix = f
+    pendingFixedSignatures = roundSignatures
+  } else log(`Round ${round}: the fix agent failed, validating again`)
 }
 
 if (blocked.length && status === 'max_rounds') status = 'blocked'
@@ -555,6 +742,9 @@ return {
   minorIssues: state.minor,
   blockedOnUser: blocked,
   assumptions: [...new Set(assumptions)],
+  assumptionChecks,
+  unverifiableAssumptions: assumptionChecks.filter(c => c.status === 'unverifiable'),
+  recurring,
   lastChanges: changes,
   history,
   blindBuilds,

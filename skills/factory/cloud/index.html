@@ -72,7 +72,7 @@ const dur=s=>{if(s==null||!isFinite(s))return'–';s=Math.max(0,Math.round(s));r
 const usd=v=>v==null?'–':'$'+v.toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2}),big=n=>n>=1e6?(n/1e6).toLocaleString('en',{maximumFractionDigits:1})+' M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 const when=t=>t?new Date(t*1000).toLocaleString('en',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–',pct=(a,b)=>b?Math.round(100*a/b)+'%':'–';
 const sum=(x,f)=>x.reduce((a,b)=>a+(f(b)||0),0),med=x=>{x=[...x].sort((a,b)=>a-b);const m=x.length>>1;return x.length?x.length%2?x[m]:(x[m-1]+x[m])/2:null};
-const ST={running:['run','Running'],passed:['good','Approved by the factory'],stopped:['idle','Stopped'],stalled:['bad','No progress'],max_rounds:['bad','Out of rounds'],blocked:['warn','Blocked'],spec_conflict:['warn','Spec conflict'],budget:['bad','Out of budget'],failed:['bad','Failed'],partial:['warn','Partial'],error:['bad','Error']};
+const ST={running:['run','Running'],passed:['good','Approved by the factory'],stopped:['idle','Stopped'],stalled:['bad','No progress'],max_rounds:['bad','Out of rounds'],recurring:['bad','Finding recurred'],spec_approval:['warn','Spec awaiting approval'],blocked:['warn','Blocked'],spec_conflict:['warn','Spec conflict'],budget:['bad','Out of budget'],failed:['bad','Failed'],partial:['warn','Partial'],error:['bad','Error']};
 const badge=r=>{const h=r.human?.verdict,[c,t]=h==='accepted'?['good','Accepted by you']:h==='rejected'?['bad','Rejected by you']:ST[r.state]||['idle',r.state];return`<span class="i ${c}">${esc(t)}</span>`};
 const CATS=['missing requirement','logic error','edge case','does not work','unsupported fact','inconsistency','form'];
 const CAT_ALIAS={'requisito em falta':'missing requirement','erro de lógica':'logic error','caso limite':'edge case','não funciona':'does not work','facto sem suporte':'unsupported fact','incoerência':'inconsistency','forma':'form','nenhuma':'none','none':'none'};
@@ -85,8 +85,8 @@ function attention(){
   for(const r of S.runs){const l=lastOf(r);
     if(r.state==='running'&&l)for(const a of l.agents.filter(a=>!a.done&&a.last&&S.now-a.last>(CLOUD?900:300)&&fits(r)))q.push([0,'warn',r,`${a.label} has had no signal for ${dur(S.now-a.last)}. It may be thinking or stuck: check /workflows${CLOUD?`, on machine ${r.machine}`:''}.`]);
     if(!keep(r)||r.human)continue;
-    if(['blocked','spec_conflict'].includes(r.state))q.push([1,'warn',r,(l?.blocked||[]).join(' ')||'Needs a decision from you.']);
-    if(['stalled','max_rounds','budget','error','failed'].includes(r.state))q.push([2,'bad',r,`${ST[r.state][1]}. ${l?.open.length||0} open item(s).`]);
+    if(['blocked','spec_conflict','spec_approval'].includes(r.state))q.push([1,'warn',r,(l?.blocked||[]).join(' ')||(r.state==='spec_approval'?'Approve or edit the acceptance criteria before the build starts.':'Needs a decision from you.')]);
+    if(['stalled','max_rounds','recurring','budget','error','failed'].includes(r.state))q.push([2,'bad',r,`${ST[r.state][1]}. ${l?.open.length||0} open item(s).`]);
     if(['passed','partial'].includes(r.state))q.push([3,'run',r,'Delivery waiting for your verdict. Without it, there is no way to know whether the validators were right.']);
   }
   q.sort((a,b)=>a[0]-b[0]);
@@ -191,7 +191,7 @@ $('rpT').oninput=e=>{RP.play=false;$('rpP').textContent='Resume';RP.t=RP.t0+(RP.
 setInterval(()=>{if(!S)return;if(!RP)return document.hidden||flow();if(RP.play){RP.t=Math.min(RP.t1,RP.t+RP.speed*.25);$('rpT').value=1000*(RP.t-RP.t0)/(RP.t1-RP.t0);if(RP.t>=RP.t1){RP.play=false;$('rpP').textContent='Replay again'}}$('rpL').textContent=`${Math.round(RP.speed)}x`;flow()},250);
 function tiles(){
   const all=S.runs.filter(keep).filter(r=>r.state!=='running'),W=10;
-  const M=x=>{const auto=x.filter(r=>!['stopped','blocked','spec_conflict'].includes(r.state)),acc=x.filter(r=>r.human?.verdict==='accepted'),jud=x.filter(r=>r.human),app=jud.filter(r=>r.state==='passed'),bad=app.filter(r=>r.human.verdict==='rejected');
+  const M=x=>{const auto=x.filter(r=>!['stopped','blocked','spec_conflict','spec_approval'].includes(r.state)),acc=x.filter(r=>r.human?.verdict==='accepted'),jud=x.filter(r=>r.human),app=jud.filter(r=>r.state==='passed'),bad=app.filter(r=>r.human.verdict==='rejected');
     const crit=x.flatMap(r=>(r.launches.find(l=>l.rounds)||{criteria:[]}).criteria.filter(c=>c.rounds[1])),ok=crit.filter(c=>c.rounds[1].v==='pass');
     return{auto:[auto.length,x.length],acc:[acc.length,jud.length],bad:[bad.length,app.length],first:[ok.length,crit.length],lead:med(x.map(r=>r.leadTime).filter(v=>v!=null)),cost:acc.length?sum(x,r=>r.cost)/acc.length:null}};
   const a=M(all.slice(0,W)),p=all.length>=W*1.5?M(all.slice(W,2*W)):null,rate=(k,n)=>[pct(...a[k]),`${a[k][0]} of ${a[k][1]} ${n}`+(p?` · before ${pct(...p[k])}`:'')];
@@ -321,7 +321,7 @@ async function cloud(){
   for(const c of['runs','lessons'])DB.collection(c).onSnapshot(s=>{got[c]=s.docs.map(d=>({...d.data(),id:d.id}));say('Live · last change at '+new Date().toLocaleTimeString('en'));show()},fail);
   setInterval(()=>document.hidden||show(),5000);
 }
-const BUILD='746ac580',typing=()=>!!$('why')?.value;
+const BUILD='7cbf3610',typing=()=>!!$('why')?.value;
 async function load(){
   try{const r=await fetch('/api/state',{headers:{'X-Token':token}});if(r.status===403)throw new Error('No access. Open the cockpit with the cockpit.py command.');if(!r.ok)throw new Error('The cockpit returned an error.');
     S=await r.json();if(S.build!==BUILD&&!typing()){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw()}

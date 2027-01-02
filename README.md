@@ -9,10 +9,12 @@ The main agent frames the job: it reads enough of the project to brief agents th
 Inside the loop:
 
 1. **Spec.** Opus writes the specification, including acceptance criteria.
-2. **Plan.** Opus challenges the spec, freezes it, and splits the work into tasks.
-3. **Implement.** Sonnet carries out the tasks. A task marked hard is built twice in separate copies; a reviewer picks one.
-4. **Validate.** Opus reviews the content. Sonnet uses the final output. A model that is not Claude reviews blindly when OpenCode, Codex, or Gemini is available. If the project already has tests and Stryker or mutmut is installed, mutation testing checks whether those tests catch planted bugs.
-5. **Fix.** Defects go back to an implementer. The loop repeats until every acceptance criterion passes, or until the round limit. The default is 4 rounds; `--rounds N` changes it.
+2. **Assumptions check.** Sonnet verifies the brief's assumptions against the codebase (confirmed, wrong, or unverifiable). Wrong ones correct the brief before anything is planned.
+3. **Optional approval (`--approve-spec`).** When that flag is set, the loop pauses here so the accountable person can agree to the acceptance criteria (and see unverifiable assumptions) before the build starts. Default is off.
+4. **Plan.** Opus challenges the spec, freezes it, and splits the work into tasks.
+5. **Implement.** Sonnet carries out the tasks. A task marked hard is built twice in separate copies; a reviewer picks one.
+6. **Validate.** Opus reviews the content. Sonnet uses the final output. A model that is not Claude reviews blindly when OpenCode, Codex, or Gemini is available. If the project already has tests and Stryker or mutmut is installed, mutation testing checks whether those tests catch planted bugs.
+7. **Fix.** Defects go back to an implementer. The loop repeats until every acceptance criterion passes, or until the round limit. The default is 4 rounds; `--rounds N` changes it. If a finding that was reported and then fixed comes back (same criterion or materially the same defect), the loop stops early and hands the question to a person, even when rounds remain. That stop is on by default; `--no-stop-on-recurring` disables it.
 
 When the workflow ends, the main agent opens the deliverable, runs the most important check, and gives the final verdict. A `passed` status from the workflow is a claim, not the verdict.
 
@@ -20,13 +22,19 @@ When the workflow ends, the main agent opens the deliverable, runs the most impo
 flowchart TD
   A[Main agent frames the job] --> B[Launch factory.js in the background]
   B --> C[Opus writes the spec and acceptance criteria]
-  C --> D[Opus plans the work]
+  C --> V[Verify assumptions against the codebase]
+  V --> P{`--approve-spec`?}
+  P -->|Yes, not yet approved| Q[Pause for the user to approve or edit the criteria]
+  Q --> B
+  P -->|No, or already approved| D[Opus plans the work]
   D --> E[Sonnet implements]
   E --> F[Validate: Opus reviews content, Sonnet uses the output]
   F --> G{Every criterion passes?}
+  G -->|No, finding recurred after a fix| R[Stop and escalate to the user]
   G -->|No, rounds remain| H[Fix defects]
   H --> F
   G -->|Yes, or rounds exhausted| I[Main agent checks the deliverable and gives the verdict]
+  R --> I
 ```
 
 It is built for code, documents, research, data, and other work that can be judged against a written spec.
@@ -108,7 +116,7 @@ Restart Claude Code after installing. Then type `/factory` and a request.
 ## Usage
 
 ```
-/factory <what to produce> [--rounds N] [--land]
+/factory <what to produce> [--rounds N] [--approve-spec] [--no-stop-on-recurring] [--land]
 /factory cockpit
 /factory cockpit stop
 /factory evals [--trials N] [--task ID]
@@ -117,17 +125,26 @@ Restart Claude Code after installing. Then type `/factory` and a request.
 
 If the request is empty, Factory uses the current conversation, or asks what to produce.
 
+| Option | Default | Effect |
+|---|---|---|
+| `--rounds N` | 4 | Maximum validate/fix rounds |
+| `--approve-spec` | off | Pause after the draft acceptance criteria (and assumption check) until you approve or edit them; then the build continues |
+| `--no-stop-on-recurring` | stop on | Keep spending remaining rounds when a finding returns after a fix (by default the loop stops and escalates) |
+| `--land` | off | Queue and integrate session branches/commits in a temporary worktree |
+
 ### Phases
 
 1. **Frame.** The main agent reads enough of the project to brief agents that cannot see the chat, records assumptions, and starts a run.
-2. **Spec.** Opus writes requirements and acceptance criteria. The spec is then frozen.
-3. **Plan.** Opus challenges the spec, freezes it, and splits the work into a few tasks.
-4. **Implement.** Sonnet builds the tasks. A task marked hard is built twice in separate copies; a reviewer who does not know which copy is which picks one.
-5. **Validate.** Opus reviews content. Sonnet uses the output. A non-Claude model reviews blindly when a harness is available. Mutation testing runs only if the project already has tests and Stryker or mutmut is installed.
-6. **Fix.** Defects go back to an implementer. The loop repeats up to the round limit (default 4, or `--rounds N`).
-7. **Deliver.** The main agent opens the result, runs the important check, and gives the verdict. The user accepts or rejects the delivery in the cockpit.
+2. **Spec.** Opus writes requirements and acceptance criteria.
+3. **Assumptions check.** Assumptions about the existing code are checked against the tree; wrong ones correct the brief. Unverifiable ones are listed (and shown to you when `--approve-spec` is on).
+4. **Optional approval.** With `--approve-spec`, the loop waits for agreement on the criteria before freezing or implementing.
+5. **Plan.** Opus challenges the spec, freezes it, and splits the work into a few tasks.
+6. **Implement.** Sonnet builds the tasks. A task marked hard is built twice in separate copies; a reviewer who does not know which copy is which picks one.
+7. **Validate.** Opus reviews content. Sonnet uses the output. A non-Claude model reviews blindly when a harness is available. Mutation testing runs only if the project already has tests and Stryker or mutmut is installed.
+8. **Fix.** Defects go back to an implementer. The loop repeats up to the round limit (default 4, or `--rounds N`). A finding that returns after a fix stops the loop early unless `--no-stop-on-recurring` is set.
+9. **Deliver.** The main agent opens the result, runs the important check, and gives the verdict. The user accepts or rejects the delivery in the cockpit.
 
-`--land` is optional. It queues each session's branch or commit and integrates them in a temporary worktree. It pushes only if the request also asks to push.
+`--land` queues each session's branch or commit and integrates them in a temporary worktree. It pushes only if the request also asks to push.
 
 ### Cockpit
 
@@ -216,6 +233,8 @@ When shared memory is on, `metrics.py export` sends metrics and a generic kind o
 .claude-plugin/marketplace.json
 skills/factory/SKILL.md
 skills/factory/factory.js
+skills/factory/findings.js
+skills/factory/findings.test.js
 skills/factory/cockpit.py
 skills/factory/cockpit.html
 skills/factory/cloud/index.html
