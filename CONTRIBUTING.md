@@ -5,6 +5,7 @@ Thanks for helping improve Factory.
 ## Before you open a change
 
 - Keep the plugin installable: `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `skills/factory/SKILL.md` must stay valid.
+- Never push to `main`: open a branch and a pull request; the `test` CI check must pass. See `docs/repository-guardrails.md`.
 - Do not commit secrets, tokens, API keys, personal emails, machine hostnames, private IPs, absolute home paths, or customer names.
 - Shared-memory identifiers belong in the user's environment (`FACTORY_ARTIFACT_SLUG`, `FACTORY_ARTIFACT_URL`), never in the repository.
 - Eval tasks must use invented names and data.
