@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 — 2027-01-02
+
+Three loop safeguards. Thanks to Alex Liverant for suggesting these safeguards.
+
+- **Recurring-finding stop.** When a validation finding that was fixed in an earlier round comes back, the loop stops before spending its remaining rounds and returns the status `recurring`. An Opus agent writes down the likely structural cause and the options, and the main agent asks the user how to proceed. A finding is the same when the same criterion id fails again after passing, or when an issue comes back at the same place with materially the same description; validators can also link a new issue to a finding fixed earlier. On by default; `--no-recurrence-stop` (`stopOnRecurrence: false`) disables the stop and still records recurrences.
+- **Acceptance-criteria approval gate.** `--approve-spec` (`approveSpec: true`) pauses after the planner has challenged the spec and before implementation, with the status `awaiting_approval`. The user approves or edits the criteria; the relaunch with `approved: true` keeps the spec frozen. Off by default.
+- **Assumption check.** Before planning, the main agent's `assumptions` about the existing project and the spec writer's assumptions are checked against the code and marked confirmed, wrong, or unverifiable. Wrong ones are corrected in the brief and, when needed, in the spec. Results are returned in `assumptionCheck`. On by default; `--no-assumption-check` disables it.
+- The cockpit shows the new statuses, recurring findings, assumption checks, and the recurrence diagnosis. Hand-offs do not count towards autonomy.
+- Fixed: the workflow result referenced `crossLog` outside the round loop where it was declared, so a run failed at its final step.
+- Added `tests/` with Node tests for recurrence detection and a simulated run of the loop with fake agents.
+
 ## 1.4.0 — 2027-01-01
 
 First public release of the Claude Code `/factory` skill.
