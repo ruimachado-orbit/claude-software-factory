@@ -148,9 +148,9 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 
 ### Cockpit
 
-`/factory cockpit` starts a local dashboard and prints its address. The page needs the token in that address. It shows runs, phases, cost, lead time, lessons, evals, and the lander queue. It never controls an agent. The only thing it writes is your verdict on a delivery.
+`/factory cockpit` starts a local dashboard and prints its address. The page needs the token in that address. The Overview shows runs, phases, cost, lead time, lessons, evals, and the lander queue. Delivery verdicts are written there. The **Planning board** tab can also write ideas/cards under `$FACTORY_HOME/board` and start a local Claude Code `/factory` run when you move a card to Development.
 
-Runtime data lives in `~/.claude/factory` (or `$FACTORY_HOME`): run records, a local memory snapshot, verdicts, and the cockpit token. The token is created on first start with mode 600. Do not copy it between machines.
+Runtime data lives in `~/.claude/factory` (or `$FACTORY_HOME`): run records, a local memory snapshot, verdicts, the planning board, and the cockpit token. The token is created on first start with mode 600. Do not copy it between machines.
 
 `skills/factory/cloud/index.html` is the shared dashboard page for a Claude artifact you own. Rebuild it with `python3 skills/factory/cockpit.py --cloud` after changing `cockpit.html`.
 
@@ -196,10 +196,30 @@ HTTP endpoints, all on `127.0.0.1` only:
 | `GET /api/state` | `X-Token` | Current runs, evals, memory graph, and the version-1.4 extras |
 | `GET /api/step/<run-id>/<agent-id>` | `X-Token` | Last 300 steps and the agent result |
 | `POST /api/verdict` | `X-Token` | Stores or clears a delivery verdict |
+| `GET /api/board/ideas/<id>` | `X-Token` | Idea chat history |
+| `POST /api/board/ideas` | `X-Token` | Create an idea |
+| `POST /api/board/ideas/<id>/chat` | `X-Token` | Append a user message and get a Claude reply |
+| `POST /api/board/ideas/<id>/spec` | `X-Token` | Draft a factory-format spec from the idea |
+| `POST /api/board/cards` | `X-Token` | Confirm a spec and add a To do card |
+| `POST /api/board/cards/<id>/move` | `X-Token` | Move a card (Development starts a run) |
+| `GET /api/board/cards/<id>/spec` | `X-Token` | Read a card's spec markdown |
 
-The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. Requests also have to use host `127.0.0.1` or `localhost`. The cockpit never controls an agent.
+The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. Requests also have to use host `127.0.0.1` or `localhost`. Overview stays observational aside from verdicts; the planning board is the path that can start a local run.
 
 The screenshots above use a fictional dataset (`demo-invoice-parser`, `demo-ledger-export`). Regenerate it with `docs/demo/generate.py` after setting `CLAUDE_CONFIG_DIR` and `FACTORY_HOME` to empty directories.
+
+### Planning board
+
+Open `/factory cockpit`, then choose **Planning board**.
+
+![Planning board with ideas chat and kanban columns from fictional demo data](docs/images/cockpit-planning-board.png)
+
+1. **Ideas.** Chat with the locally installed Claude Code (`claude -p`) to shape a request. Chat history is stored under `$FACTORY_HOME/board/ideas`. If Claude Code is not on `PATH`, set `FACTORY_CLAUDE_BIN`, or optionally set `ANTHROPIC_API_KEY` for ideas and draft specs only (never required for Overview).
+2. **Turn into spec.** On demand, draft a markdown spec in the same shape the Spec phase uses (requirements, acceptance criteria with content/output kinds, assumptions). Edit and confirm; the card lands in **To do**, and the file is written under the card's working directory (`specs/<slug>/spec.md`).
+3. **Kanban.** Columns: **To do**, **Development**, **Review**, **Done**. Drag between columns. Review maps to factory states that need a person: `--approve-spec` (`spec_approval`), recurring-finding escalation, blocked/failed runs, and deliveries waiting for accept/reject.
+4. **Development starts a run.** Moving a card to Development launches Claude Code with `/factory … using the existing specification at <specPath>`, plus the card's `--rounds` / `--approve-spec` / stop-on-recurring flags. Spec refines and freezes that file instead of starting from an empty brief. A double-start guard refuses a second launch while one is starting or running. The card links to the run in Overview and follows status automatically.
+
+Limitations: starting a run needs Claude Code with the Workflow tool and the Factory plugin/skill available; the optional API key path cannot start runs. The board does not stop or steer an in-flight workflow beyond what `/factory` already does.
 
 ### Evals
 
@@ -216,6 +236,8 @@ None of these values are secrets. Do not put API keys in this repository.
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code config directory |
 | `FACTORY_HOME` | `~/.claude/factory` | Run records, verdicts, cockpit token, evals, lander queue |
 | `FACTORY_PORT` | `8787` | Local cockpit port |
+| `FACTORY_CLAUDE_BIN` | unset | Absolute path to the Claude Code CLI if it is not on `PATH` |
+| `FACTORY_BOARD_MODEL` | unset | Model id for the optional Anthropic HTTP fallback used by ideas/spec only |
 | `FACTORY_OPENCODE_MODEL` | unset | OpenCode `provider/model` for cross-model review |
 | `FACTORY_ARTIFACT_SLUG` | unset | Your Claude artifact slug for shared lessons and runs. If unset, Factory stays local |
 | `FACTORY_ARTIFACT_URL` | unset | Optional page URL of that artifact |
@@ -237,6 +259,8 @@ skills/factory/findings.js
 skills/factory/findings.test.js
 skills/factory/cockpit.py
 skills/factory/cockpit.html
+skills/factory/board.py
+skills/factory/board.test.py
 skills/factory/cloud/index.html
 skills/factory/metrics.py
 skills/factory/codegraph.py

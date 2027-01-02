@@ -8,11 +8,14 @@
   cockpit.py --watch ID    one JSON line for each phase change of a run, for the shared dashboard; ends with the launch
   cockpit.py --cloud       rebuild cloud/index.html, the shared dashboard, from cockpit.html
 
-It listens on this machine only and needs the token in the address. It never controls an agent:
-the only thing it writes is your verdict on a delivery (~/.claude/factory/verdicts.json).
+It listens on this machine only and needs the token in the address. Besides your delivery
+verdict, the planning board may write ideas/cards under FACTORY_HOME/board and can start a
+local Claude Code `/factory` run when a card moves to Development.
 """
 import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
 from datetime import datetime
+
+import board
 
 CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
 HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
@@ -274,7 +277,9 @@ def state():
         out.sort(key=lambda r: -(r["startedAt"] or 0))
         evals = [e for f in sorted(glob.glob(str(HOME / "evals" / "*.json"))) if (e := cached(f, whole)) and e.get("graded")]
         loop = hashlib.sha256(PAGE.with_name("factory.js").read_bytes()).hexdigest()[:8]
-        return {"now": now, "pricesAsOf": PRICES_AS_OF, "runs": out, "evals": evals, "loopVersion": loop, "memory": memory(out), "build": build(), "plus": extras(out)}
+        planning = board.board_state(out)
+        return {"now": now, "pricesAsOf": PRICES_AS_OF, "runs": out, "evals": evals, "loopVersion": loop,
+                "memory": memory(out), "build": build(), "plus": extras(out), "board": planning}
 
 
 def shared(run):
@@ -516,34 +521,92 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return host and hmac.compare_digest(self.headers.get("X-Token", "").encode(), token().encode())
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/":
+        path = self.path.split("?")[0]
+        if path == "/":
             return self.reply(200, PAGE.read_bytes().replace(b"__BUILD__", build().encode()), "text/html")
-        if self.path == "/ping":
+        if path == "/ping":
             return self.reply(200, b'"factory-cockpit"')
-        if not self.path.startswith("/api/"):
+        if not path.startswith("/api/"):
             return self.reply(404)
         if not self.allowed():
             return self.reply(403)
-        m = re.fullmatch(r"/api/step/([\w-]+)/(\w+)", self.path)
+        m = re.fullmatch(r"/api/step/([\w-]+)/(\w+)", path)
         if m:
             d = step(*m.groups())
             return self.reply(200, json.dumps(d, ensure_ascii=False).encode()) if d else self.reply(404)
-        if self.path != "/api/state":
-            return self.reply(404)
-        self.reply(200, json.dumps(state(), ensure_ascii=False).encode())
+        if path == "/api/state":
+            return self.reply(200, json.dumps(state(), ensure_ascii=False).encode())
+        m = re.fullmatch(r"/api/board/ideas/(idea-[\w-]+)", path)
+        if m:
+            try:
+                return self.reply(200, json.dumps(board.get_idea(m.group(1)), ensure_ascii=False).encode())
+            except (KeyError, ValueError):
+                return self.reply(404)
+        m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)/spec", path)
+        if m:
+            try:
+                return self.reply(200, json.dumps(board.read_spec(m.group(1)), ensure_ascii=False).encode())
+            except (KeyError, ValueError, RuntimeError):
+                return self.reply(404)
+        m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)", path)
+        if m:
+            try:
+                return self.reply(200, json.dumps(board.get_card(m.group(1)), ensure_ascii=False).encode())
+            except (KeyError, ValueError):
+                return self.reply(404)
+        return self.reply(404)
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if self.path != "/api/verdict" or not self.allowed() or n > 20_000:
+        path = self.path.split("?")[0]
+        if not self.allowed():
+            return self.reply(403)
+        if path == "/api/verdict":
+            if n > 20_000:
+                return self.reply(403)
+            try:
+                judge(self.rfile.read(n))
+            except (ValueError, AttributeError):
+                return self.reply(400)
+            return self.reply(200, b"{}")
+        if not path.startswith("/api/board/") or n > 250_000:
             return self.reply(403)
         try:
-            judge(self.rfile.read(n))
-        except (ValueError, AttributeError):
-            return self.reply(400)
-        self.reply(200, b"{}")
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("body must be an object")
+            out = board_post(path, body)
+        except (ValueError, KeyError, RuntimeError) as e:
+            return self.reply(400, json.dumps({"error": str(e)}, ensure_ascii=False).encode())
+        self.reply(200, json.dumps(out, ensure_ascii=False).encode())
 
     def log_message(self, *_):
         pass
+
+
+def board_post(path, body):
+    """Mutations for the planning board. Local FACTORY_HOME only."""
+    if path == "/api/board/ideas":
+        return board.create_idea(body.get("title") or "")
+    m = re.fullmatch(r"/api/board/ideas/(idea-[\w-]+)/chat", path)
+    if m:
+        return board.append_chat(m.group(1), body.get("text") or "")
+    m = re.fullmatch(r"/api/board/ideas/(idea-[\w-]+)/spec", path)
+    if m:
+        return board.draft_spec_from_idea(m.group(1))
+    if path == "/api/board/cards":
+        return board.create_card_from_spec(body)
+    m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)/move", path)
+    if m:
+        runs = {r["key"]: r for r in state()["runs"]}
+        return board.move_card(m.group(1), body.get("column"), runs)
+    m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)/link", path)
+    if m:
+        return board.link_run_key(m.group(1), body.get("runKey"))
+    m = re.fullmatch(r"/api/board/cards/(card-[\w-]+)", path)
+    if m:
+        return board.update_card(m.group(1), body)
+    raise ValueError("unknown board endpoint")
 
 
 def running():

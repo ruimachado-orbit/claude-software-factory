@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.0 — 2027-01-02
+
+Local planning board in the cockpit.
+
+- **Planning board** tab: Ideas workspace (chat with the local Claude Code CLI; optional `ANTHROPIC_API_KEY` fallback for ideas/spec only), **Turn into spec** (factory-format markdown with acceptance criteria, edit/confirm), and a kanban (**To do**, **Development**, **Review**, **Done**).
+- Dragging a card to **Development** starts a `/factory` run for that spec through Claude Code (`claude -p`), reusing the existing spec path so Spec refines/freezes instead of replacing it. Respects `--rounds`, `--approve-spec`, and `--no-stop-on-recurring`. Double-start guarded.
+- Card columns sync from run status: running → Development; `spec_approval`, recurring escalation, blocked/failed, and deliveries awaiting accept/reject → Review; accepted → Done.
+- Data under `$FACTORY_HOME/board` (ideas, cards, workspaces, logs). Still localhost-only; no telemetry.
+- Unit tests: `python3 skills/factory/board.test.py`.
+
 ## 1.5.0 — 2027-01-02
 
 Safeguards for the unattended loop. Thanks to Alex Liverant for suggesting these safeguards.

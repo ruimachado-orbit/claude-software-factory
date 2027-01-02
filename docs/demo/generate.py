@@ -193,6 +193,45 @@ def main():
         "queue": [{"id": "c1", "title": "Add CSV fixture", "session": "demo-session", "status": "queued"}],
         "history": [{"from": "aaa1111", "to": "bbb2222", "moved": True, "pushed": False}],
     }, indent=1))
+
+    idea_id = "idea-20270101-120000-demo"
+    card_todo = "card-20270101-120100-receipt"
+    card_dev = "card-20270101-120200-invoice"
+    card_review = "card-20270101-120300-ledger"
+    card_done = "card-20270101-120400-nif"
+    board = HOME / "board"
+    write(board / "ideas" / f"{idea_id}.json", json.dumps({
+        "id": idea_id, "title": "Receipt normaliser CLI", "createdAt": int(started), "updatedAt": int(ended),
+        "messages": [
+            {"role": "user", "text": "I want a small CLI that normalises receipt photos into JSON line items.", "at": int(started)},
+            {"role": "assistant", "text": "What must be in each line item, and should bad photos fail the run or be skipped with a warning?", "at": int(started + 30)},
+            {"role": "user", "text": "Each item needs description, qty, unit price. Skip unreadable photos with one stderr warning.", "at": int(started + 60)},
+        ],
+    }, indent=1))
+    demo_spec = ("# Spec\n\n## Problem and user\nOperators need JSON line items from receipt images.\n\n"
+                 "## Scenarios\n- Given a clear photo, when the CLI runs, then one JSON object is printed.\n"
+                 "- Given an unreadable photo, when the CLI runs, then one stderr warning is printed and the process exits 0.\n\n"
+                 "## Requirements\nR1 Extract line items.\nR2 Skip unreadable inputs with a warning.\n\n"
+                 "## Acceptance criteria\n"
+                 "C1 (R1) [output] Prints one JSON object with description, qty, unit price. how: run on fixtures/ok.jpg\n"
+                 "C2 (R2) [content] Warning text names the skipped file. how: read stderr from fixtures/bad.jpg\n\n"
+                 "## Out of scope\nA GUI.\n\n## Assumptions\nImages are local files.\n\n## Changelog\n- draft from planning board\n")
+    for card_id, title, column, run_key, work in (
+        (card_todo, "Receipt normaliser CLI", "todo", None, PROJECTS["demo-invoice-parser"]),
+        (card_dev, "Invoice parser follow-up", "development", None, PROJECTS["demo-invoice-parser"]),
+        (card_review, "Ledger export hardening", "review", run2, PROJECTS["demo-ledger-export"]),
+        (card_done, "NIF check helper", "done", run1, PROJECTS["demo-invoice-parser"]),
+    ):
+        spec_path = work / "specs" / "board-demo" / "spec.md"
+        write(spec_path, demo_spec)
+        write(board / "cards" / f"{card_id}.json", json.dumps({
+            "id": card_id, "title": title, "column": column, "ideaId": idea_id if card_id == card_todo else None,
+            "specPath": str(spec_path), "workdir": str(work), "goal": title, "rounds": 4,
+            "approveSpec": card_id == card_review, "stopOnRecurring": True, "runKey": run_key,
+            "runPid": None, "startingAt": None, "createdAt": int(started), "updatedAt": int(ended),
+            "runState": "running" if column == "development" else ("passed" if column in ("review", "done") else None),
+            "human": "accepted" if column == "done" else None,
+        }, indent=1))
     print(f"wrote demo data under {CLAUDE} and {HOME}")
 
 

@@ -9,7 +9,7 @@
       "name": "factory",
       "source": "./",
       "description": "Spec-driven software factory: plan, build, cross-model review, evals, and a local cockpit.",
-      "version": "1.5.0"
+      "version": "1.6.0"
     }
   ]
 }

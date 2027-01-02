@@ -13,7 +13,7 @@ The user typed /factory, which is their opt-in to the Workflow tool for this req
 They want a finished, validated result without being consulted along the way, unless they opted into `--approve-spec`.
 You are the main agent: you frame the job, launch the loop, and own the final verdict.
 
-If the request is `cockpit`, first refresh the memory it shows if a memory artifact is configured (`FACTORY_ARTIFACT_SLUG`) and can be reached: `db_list` both collections as in step 4 and run `metrics.py snapshot`. Then run `python3 ${CLAUDE_SKILL_DIR}/cockpit.py`, which opens the dashboard in the browser, give the user the address it prints and stop there: no agents, no metrics. For `cockpit stop`, run it with `--stop` instead.
+If the request is `cockpit`, first refresh the memory it shows if a memory artifact is configured (`FACTORY_ARTIFACT_SLUG`) and can be reached: `db_list` both collections as in step 4 and run `metrics.py snapshot`. Then run `python3 ${CLAUDE_SKILL_DIR}/cockpit.py`, which opens the dashboard in the browser, give the user the address it prints and stop there: no agents, no metrics. The cockpit Overview is read-only aside from delivery verdicts; the Planning board tab can chat locally, draft specs, and start a `/factory` run when a card moves to Development (via the Claude Code CLI on this machine). For `cockpit stop`, run it with `--stop` instead.
 
 If the request is `evals`, optionally followed by options, read `${CLAUDE_SKILL_DIR}/evals/README.md` and follow it instead of everything below. `evals --ab <old> <new>` compares two versions of the factory and keeps the new one only if it wins.
 

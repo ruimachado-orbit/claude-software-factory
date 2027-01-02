@@ -47,8 +47,22 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 .plusgrid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:16px}
 .pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;border:1px solid var(--line)}.pill.ok{color:var(--good);border-color:var(--good)}.pill.no{color:var(--bad);border-color:var(--bad)}
 .abrow{display:grid;grid-template-columns:70px minmax(0,1fr) 90px;gap:8px;align-items:center;margin-top:6px}.abrow .bar{height:12px}
+.views{display:flex;gap:8px;flex-wrap:wrap}.views button[aria-pressed=true]{border-color:var(--ink);font-weight:600}
+#view-board[hidden],#view-overview[hidden]{display:none!important}
+.board-layout{display:grid;gap:16px;grid-template-columns:minmax(280px,380px) minmax(0,1fr)}@media(max-width:960px){.board-layout{grid-template-columns:minmax(0,1fr)}}
+.idea-list{max-height:160px;overflow:auto;margin:8px 0 12px}.idea-list button{display:block;width:100%;text-align:left;margin-top:6px}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--page)}
+.chat .bubble{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card)}.chat .bubble.user{border-color:var(--opus)}
+.chat-form{display:flex;gap:8px;margin-top:10px}.chat-form textarea{flex:1;min-height:64px}
+.kanban{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(160px,1fr));align-items:start}@media(max-width:1100px){.kanban{grid-template-columns:repeat(2,minmax(160px,1fr))}}
+.col{min-height:220px;background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px}.col h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600}
+.col.drag{outline:2px dashed var(--opus)}
+.kcard{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;cursor:grab}.kcard:active{cursor:grabbing}.kcard .mute{font-size:12px;margin-top:4px}
+.kcard.busy{opacity:.75}.spec-box{width:100%;min-height:220px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
+#spec-panel[hidden]{display:none!important}#spec-panel{margin-top:16px}
 </style><script>window.hostTheme=document.documentElement.dataset.theme||'';try{const t=localStorage.getItem('factory-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script></head><body><main>
-<header><h1>Factory cockpit</h1><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><select id="fP" aria-label="Project" hidden></select><select id="fM" aria-label="Machine" hidden></select><label><input type="checkbox" id="tests"> Include tests</label><label>Theme <select id="theme"><option value="">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><span id="net" role="status">Connecting</span></div></header>
+<header><h1>Factory cockpit</h1><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div class="views" id="views" role="tablist" aria-label="Cockpit views" hidden><button type="button" data-view="overview" aria-pressed="true">Overview</button><button type="button" data-view="board" aria-pressed="false">Planning board</button></div><select id="fP" aria-label="Project" hidden></select><select id="fM" aria-label="Machine" hidden></select><label><input type="checkbox" id="tests"> Include tests</label><label>Theme <select id="theme"><option value="">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><span id="net" role="status">Connecting</span></div></header>
+<div id="view-overview">
 <section class="card" id="attention"></section><section class="card" id="flow"><div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center;margin-bottom:12px"><div><h2 id="fT">Production line</h2><p class="mute" id="fS"></p></div><div id="rp" hidden><button id="rpP">Pause</button><input type="range" id="rpT" min="0" max="1000" value="0" aria-label="Run position"><span class="mute" id="rpL"></span><button id="rpX">Back to live</button></div></div>
 <div class="scroll"><div class="fl"><div class="fh"><div class="mute" style="align-self:end">Active agents</div><div class="st" id="fH"></div></div><div id="lanes"></div></div></div><section id="step" hidden></section><div class="key" style="margin:12px 0 0"><span><i></i>Opus</span><span><i class="sonnet"></i>Sonnet</span><span><i class="haiku"></i>Haiku</span><span>✓ done</span><span>Click a step to see the details</span></div></section><section id="live" class="grid"></section><div><section class="tiles" id="tiles"></section><p class="mute" id="sample" style="margin-top:8px"></p></div>
 <div class="grid"><section class="card" id="stages"></section><section class="card" id="defects"></section></div>
@@ -60,6 +74,40 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 <p><b>False approvals:</b> deliveries the factory approved and you rejected. This is the measure of trust in the validators.</p>
 <p><b>Lead time:</b> median time from the written spec to delivery. <b>First pass:</b> criteria that pass in round 1.</p>
 <p><b>Cost:</b> equivalent to API prices as of <span id="asof"></span>, for loop agents only. It does not include the main agent and is not what you pay on a subscription.</p></details>
+</div>
+<section id="view-board" class="card" hidden>
+<div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:end;margin-bottom:12px">
+  <div><h2>Planning board</h2><p class="mute">Ideas chat, turn into a factory spec, then drag cards across To do → Development → Review → Done. Local only.</p></div>
+  <p class="mute" id="boardMeta"></p>
+</div>
+<div class="board-layout">
+  <div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between"><h3>Ideas</h3><button type="button" id="ideaNew">New idea</button></div>
+    <div class="idea-list" id="ideaList"></div>
+    <h3 id="ideaTitle">Select or create an idea</h3>
+    <div class="chat" id="ideaChat" aria-live="polite"></div>
+    <form class="chat-form" id="ideaForm"><textarea id="ideaInput" placeholder="Talk through the idea…" aria-label="Idea message"></textarea><button type="submit" id="ideaSend">Send</button></form>
+    <p class="mute" id="ideaErr" role="status" style="margin-top:8px"></p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" id="ideaSpec" disabled>Turn into spec</button></div>
+  </div>
+  <div>
+    <div class="kanban" id="kanban"></div>
+    <section id="spec-panel" class="card gap" hidden>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center"><h3 id="specTitle">Draft spec</h3><button type="button" id="specClose">Close</button></div>
+      <p class="mute" id="specHint">Edit the acceptance criteria, then confirm to add a To do card.</p>
+      <label class="mute" style="display:block;margin-top:10px">Title <input id="specName" style="width:100%;margin-top:4px"></label>
+      <label class="mute" style="display:block;margin-top:10px">Working directory (optional) <input id="specWork" style="width:100%;margin-top:4px" placeholder="Defaults under FACTORY_HOME/board/workspaces"></label>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">
+        <label class="mute">Rounds <input id="specRounds" type="number" min="1" max="20" value="4" style="width:64px"></label>
+        <label class="mute"><input id="specApprove" type="checkbox"> --approve-spec</label>
+        <label class="mute"><input id="specRecurring" type="checkbox" checked> Stop on recurring finding</label>
+      </div>
+      <textarea class="spec-box gap" id="specText" aria-label="Specification markdown"></textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" id="specConfirm">Add to To do</button><span class="mute" id="specErr" role="status"></span></div>
+    </section>
+  </div>
+</div>
+</section>
 </main><div id="tip"></div>
 <script>
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
@@ -296,8 +344,49 @@ function plus(){
   }
   box.innerHTML=h;
 }
-function draw(){attention();flow();showStep();live();tiles();stages();defects();evals();plus();graph();table();detail();$('asof').textContent=S.pricesAsOf}
-let DB=null;
+function draw(){attention();flow();showStep();live();tiles();stages();defects();evals();plus();graph();table();detail();boardDraw();$('asof').textContent=S.pricesAsOf}
+let DB=null,VIEW='overview',ideaId=null,ideaBusy=false,draftIdeaId=null,dragCard=null;
+const runBadge=c=>{const st=c.runState,h=c.human;if(h==='accepted')return'Accepted';if(st==='running'||c.startingAt)return'Starting / running';if(st==='spec_approval')return'Spec awaiting approval';if(st==='recurring')return'Finding recurred';if(st==='passed'||st==='partial')return'Delivery awaiting verdict';if(st)return ST[st]?.[1]||st;return c.column==='todo'?'Ready':'';};
+function setView(v){if(CLOUD)return;VIEW=v;$('view-overview').hidden=v!=='overview';$('view-board').hidden=v!=='board';
+  $('views').querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));
+  try{localStorage.setItem('factory-view',v)}catch{}if(v==='board')boardDraw()}
+async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const t=await r.text();let d={};try{d=t?JSON.parse(t):{}}catch{d={error:t}}if(!r.ok)throw new Error(d.error||r.statusText||'request failed');return d}
+function boardDraw(){
+  if(CLOUD||!S)return;$('views').hidden=false;const B=S.board||{ideas:[],cards:[],columns:[],claude:false,apiKeyFallback:false};
+  $('boardMeta').textContent=(B.claude?'Claude Code on PATH':'Claude Code not found')+(B.apiKeyFallback?' · API key fallback available for ideas/spec':'')+(B.claude?'':' · runs need the CLI');
+  const ideas=B.ideas||[];$('ideaList').innerHTML=ideas.map(i=>`<button type="button" data-idea="${esc(i.id)}" aria-pressed="${i.id===ideaId}">${esc(i.title)}<span class="mute"> · ${i.messages} msg</span></button>`).join('')||'<p class="mute">No ideas yet.</p>';
+  const cols=B.columns||[{id:'todo',label:'To do'},{id:'development',label:'Development'},{id:'review',label:'Review'},{id:'done',label:'Done'}];
+  const cards=B.cards||[];
+  $('kanban').innerHTML=cols.map(col=>{const xs=cards.filter(c=>c.column===col.id);
+    return`<div class="col" data-col="${esc(col.id)}"><h3>${esc(col.label)} · ${xs.length}</h3>${xs.map(c=>`<article class="kcard${c.startingAt?' busy':''}" draggable="true" data-card="${esc(c.id)}"><b>${esc(c.title)}</b><p class="mute">${esc(runBadge(c))}${c.runKey?` · run ${c.runKey}`:''}</p><p class="mute">${esc((c.specPreview||'').slice(0,120))}</p>${c.runKey?`<p><button type="button" class="link" data-open-run="${esc(c.runKey)}">Open run</button></p>`:''}${c.startError?`<p class="mute i bad">${esc(c.startError)}</p>`:''}</article>`).join('')||'<p class="mute">Drop a card here.</p>'}</div>`}).join('');
+  $('ideaSpec').disabled=!ideaId||ideaBusy;
+}
+async function loadIdea(id){ideaId=id;$('ideaErr').textContent='';$('ideaTitle').textContent='Loading…';boardDraw();
+  try{const d=await api(`/api/board/ideas/${id}`);$('ideaTitle').textContent=d.title||'Idea';
+    $('ideaChat').innerHTML=(d.messages||[]).map(m=>`<div class="bubble ${m.role==='user'?'user':''}"><span class="mute">${m.role==='user'?'You':'Claude'}</span><p style="white-space:pre-wrap;margin-top:4px">${esc(m.text)}</p></div>`).join('')||'<p class="mute">Start the conversation.</p>';
+    $('ideaChat').scrollTop=$('ideaChat').scrollHeight;$('ideaSpec').disabled=!(d.messages||[]).length}catch(e){$('ideaErr').textContent=e.message;$('ideaTitle').textContent='Idea'}}
+$('views')?.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(b)setView(b.dataset.view)});
+$('ideaNew')?.addEventListener('click',async()=>{try{const d=await api('/api/board/ideas',{title:'New idea'});S.board=S.board||{};S.board.ideas=[{id:d.id,title:d.title,messages:0,updatedAt:d.updatedAt},...(S.board.ideas||[])];await loadIdea(d.id)}catch(e){$('ideaErr').textContent=e.message}});
+$('ideaList')?.addEventListener('click',e=>{const b=e.target.closest('[data-idea]');if(b)loadIdea(b.dataset.idea)});
+$('ideaForm')?.addEventListener('submit',async e=>{e.preventDefault();if(!ideaId||ideaBusy)return;const text=$('ideaInput').value.trim();if(!text)return;
+  ideaBusy=true;$('ideaSend').disabled=true;$('ideaErr').textContent='Thinking…';try{await api(`/api/board/ideas/${ideaId}/chat`,{text});$('ideaInput').value='';await loadIdea(ideaId);const st=await api('/api/state');S=st;S.at=Date.now();boardDraw()}catch(err){$('ideaErr').textContent=err.message;await loadIdea(ideaId)}finally{ideaBusy=false;$('ideaSend').disabled=false}});
+$('ideaSpec')?.addEventListener('click',async()=>{if(!ideaId)return;$('ideaErr').textContent='Drafting spec…';$('ideaSpec').disabled=true;
+  try{const d=await api(`/api/board/ideas/${ideaId}/spec`,{});draftIdeaId=ideaId;$('spec-panel').hidden=false;$('specTitle').textContent='Draft spec';$('specHint').textContent='Edit the acceptance criteria, then confirm to add a To do card.';
+    $('specName').value=d.title||'';$('specText').value=d.spec||'';$('specErr').textContent='';$('spec-panel').scrollIntoView({behavior:'smooth'})}catch(e){$('ideaErr').textContent=e.message}finally{$('ideaSpec').disabled=false;$('ideaErr').textContent=$('ideaErr').textContent==='Drafting spec…'?'':$('ideaErr').textContent}});
+$('specClose')?.addEventListener('click',()=>$('spec-panel').hidden=true);
+$('specConfirm')?.addEventListener('click',async()=>{
+  $('specErr').textContent='Saving…';try{const card=await api('/api/board/cards',{title:$('specName').value,spec:$('specText').value,ideaId:draftIdeaId,workdir:$('specWork').value.trim(),rounds:+$('specRounds').value||4,approveSpec:$('specApprove').checked,stopOnRecurring:$('specRecurring').checked});
+    $('spec-panel').hidden=true;$('specErr').textContent='';S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id)];boardDraw()}catch(e){$('specErr').textContent=e.message}});
+$('kanban')?.addEventListener('dragstart',e=>{const c=e.target.closest('[data-card]');if(!c)return;dragCard=c.dataset.card;e.dataTransfer.setData('text/plain',dragCard);e.dataTransfer.effectAllowed='move'});
+$('kanban')?.addEventListener('dragend',()=>{dragCard=null;document.querySelectorAll('.col.drag').forEach(el=>el.classList.remove('drag'))});
+$('kanban')?.addEventListener('dragover',e=>{const col=e.target.closest('[data-col]');if(!col||!dragCard)return;e.preventDefault();col.classList.add('drag')});
+$('kanban')?.addEventListener('dragleave',e=>{const col=e.target.closest('[data-col]');if(col)col.classList.remove('drag')});
+$('kanban')?.addEventListener('drop',async e=>{const col=e.target.closest('[data-col]');if(!col||!dragCard)return;e.preventDefault();col.classList.remove('drag');const id=dragCard,column=col.dataset.col;
+  try{const card=await api(`/api/board/cards/${id}/move`,{column});S.board.cards=(S.board.cards||[]).map(c=>c.id===card.id?{...c,...card}:c);boardDraw();if(column==='development')$('net').textContent='Factory run starting…'}catch(err){alert(err.message)}});
+$('kanban')?.addEventListener('click',e=>{const r=e.target.closest('[data-open-run]');if(!r)return;setView('overview');pick=r.dataset.openRun;draw();$('detail').scrollIntoView({behavior:'smooth'})});
+try{if(!CLOUD&&localStorage.getItem('factory-view')==='board')VIEW='board'}catch{}
+
 function fromCloud(runs,lessons){
   const now=Date.now()/1000,out=runs.map(d=>{
     const agents=Object.entries(d.agents||{}).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>{const[label,role,model,start,end,done,ok,tools,tokens,cost]=String(v).split('|');return{id:d.id+'-'+k,label,role,model,start:+start||null,end:+end||null,last:+end||null,done:done==='1',ok:ok===''?null:ok==='1',tools:+tools||0,tokens:+tokens||0,cost:+cost||0,unpriced:false,action:''}});
@@ -321,10 +410,10 @@ async function cloud(){
   for(const c of['runs','lessons'])DB.collection(c).onSnapshot(s=>{got[c]=s.docs.map(d=>({...d.data(),id:d.id}));say('Live · last change at '+new Date().toLocaleTimeString('en'));show()},fail);
   setInterval(()=>document.hidden||show(),5000);
 }
-const BUILD='7cbf3610',typing=()=>!!$('why')?.value;
+const BUILD='c09f4173',typing=()=>!!($('why')?.value||$('ideaInput')?.value||$('specText')?.value||$('specName')?.value);
 async function load(){
   try{const r=await fetch('/api/state',{headers:{'X-Token':token}});if(r.status===403)throw new Error('No access. Open the cockpit with the cockpit.py command.');if(!r.ok)throw new Error('The cockpit returned an error.');
-    S=await r.json();if(S.build!==BUILD&&!typing()){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw()}
+    S=await r.json();if(S.build!==BUILD&&!typing()){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw();if(!CLOUD)setView(VIEW)}
   catch(e){$('net').textContent=e instanceof TypeError?'No connection to the cockpit. Run cockpit.py again.':e.message}
   setTimeout(load,document.hidden?15000:3000)
 }
