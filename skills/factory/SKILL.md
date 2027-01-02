@@ -1,7 +1,7 @@
 ---
 name: factory
 description: Autonomous spec-driven production loop. Opus writes the spec, plans and reviews, Sonnet implements and validates, and the loop repeats until every acceptance criterion passes, for code, documents, research, data or any other deliverable.
-argument-hint: "<what to produce> [--rounds N] [--land]"
+argument-hint: "<what to produce> [--rounds N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]"
 disable-model-invocation: true
 ---
 
@@ -10,7 +10,7 @@ disable-model-invocation: true
 Request: $ARGUMENTS
 
 The user typed /factory, which is their opt-in to the Workflow tool for this request.
-They want a finished, validated result without being consulted along the way.
+They want a finished, validated result without being consulted along the way, with two exceptions: `--approve-spec` asks them to approve the acceptance criteria before anything is built, and a defect that comes back after a fix stops the loop and hands the decision to them.
 You are the main agent: you frame the job, launch the loop, and own the final verdict.
 
 If the request is `cockpit`, first refresh the memory it shows if a memory artifact is configured (`FACTORY_ARTIFACT_SLUG`) and can be reached: `db_list` both collections as in step 4 and run `metrics.py snapshot`. Then run `python3 ${CLAUDE_SKILL_DIR}/cockpit.py`, which opens the dashboard in the browser, give the user the address it prints and stop there: no agents, no metrics. For `cockpit stop`, run it with `--stop` instead.
@@ -24,6 +24,8 @@ If the request is empty, take the job from the conversation. If there is none th
 Scout just enough to write a brief that agents with no access to this conversation can work from: read the relevant files, find the project's test/build/lint commands, note its conventions.
 
 Resolve ambiguity yourself with the most sensible reading, and record each choice as an assumption. Ask the user only when a wrong guess would be irreversible or would waste the whole run.
+
+Keep what you believe about the existing project (where something lives, which framework or test runner it uses, what a file does, what data looks like) as separate one-line statements and pass them in `assumptions`. Before planning, the loop checks each against the actual code and marks it confirmed, wrong or unverifiable; a wrong one is corrected in the brief every later agent reads.
 
 Pick the working directory. Use the project the request concerns. For a new deliverable, create a named folder for it, never loose files in the home directory. In a git repository, record `git status` first so existing uncommitted work can be told apart from the factory's.
 
@@ -73,6 +75,11 @@ Call Workflow with `scriptPath` set to `factory.js` in this skill's directory (`
 | `mutate` | `${CLAUDE_SKILL_DIR}/mutate.py` |
 | `crossreview` | `${CLAUDE_SKILL_DIR}/crossreview.py` |
 | `maxRounds` | from `--rounds`, otherwise omit (default 4) |
+| `assumptions` | array: what you believe about the existing project, one statement each, omitted if none |
+| `approveSpec` | `true` with `--approve-spec`, otherwise omit |
+| `stopOnRecurrence` | `false` with `--no-recurrence-stop`, otherwise omit (on by default) |
+| `checkAssumptions` | `false` with `--no-assumption-check`, otherwise omit (on by default) |
+| `approved`, `assumptionCheck` | only when relaunching after the user approved the spec; see step 3 |
 
 It runs in the background and notifies you when it ends. Do not poll it or do its work in parallel.
 
@@ -86,13 +93,15 @@ First record it, after every launch, using the output file named in the completi
 python3 ${CLAUDE_SKILL_DIR}/metrics.py result <id> <output-file>
 ```
 
-The workflow returns `status`, `criteria` with evidence, `openIssues`, `minorIssues`, `assumptions` and `history`. A `passed` status is a claim, so check it: open the actual deliverable, run the most important check, and compare it with what the user originally asked for, not only with the criteria.
+The workflow returns `status`, `criteria` with evidence, `openIssues`, `minorIssues`, `assumptions`, `assumptionCheck` and `history`. A `passed` status is a claim, so check it: open the actual deliverable, run the most important check, and compare it with what the user originally asked for, not only with the criteria.
 
 - **Good:** go to step 4. Fix a trivial leftover yourself.
 - **Real gap:** launch the workflow again with the same `args` (same `specPath` and `startedAt`) plus `feedback`, an array of the specific defects you found. The plan is then made for the gap only. At most 2 relaunches.
 - **`stalled`, `max_rounds`, `budget` or `error`:** read `openIssues`. Relaunch only if you can add something new: a missing fact, a different approach, a corrected criterion. Otherwise finish with what exists and say plainly what does not pass.
 - **`spec_conflict`:** `specProblems` says which requirement is wrong or impossible. Decide what the user would want, put the correction in `feedback` and relaunch. The spec's changelog keeps the trace, and you report the change at the end.
 - **`blocked`:** something only the user can supply, such as a credential or a decision. Finish everything that does not depend on it, then ask for exactly that.
+- **`awaiting_approval`:** only with `--approve-spec`. Nothing has been built. Show the user the `requirements` and `criteria` (id, text, how it is checked), any `specChanges`, and every entry of `unverifiedAssumptions` with its evidence: a `wrong` one with what is actually true, an `unverifiable` one as a question for them. Ask them to approve or edit, with AskUserQuestion when it is available, and wait. Apply their edits to the spec file yourself and note them under its Changelog; put their answers about assumptions in `context`. Then relaunch with the same `args` plus `approved: true` and `assumptionCheck` copied from the result. The spec is then frozen: if a later relaunch with `feedback` would change the criteria, drop `approved` so the amended spec goes through the gate again. This relaunch does not count towards the limit of 2.
+- **`recurring`:** a defect that had been fixed came back, so the loop stopped even if rounds remained; another local patch is unlikely to settle it. Do not relaunch on your own. Tell the user, from `escalation`: what came back (each entry of `recurred`: first round, the round it was fixed in, the round it came back, before and now), the rounds used out of `maxRounds`, the likely structural cause, and the options with their cost. Ask which option to take and wait. Relaunch with their choice in `feedback` (and a corrected spec or approach if that is what they chose); that relaunch does not count towards the limit of 2. To disable this stop, the user passes `--no-recurrence-stop`: recurrences are then still recorded in `recurrences` and the fix after one goes to Opus.
 
 Never drop or loosen a criterion to reach a pass without telling the user.
 
@@ -118,7 +127,7 @@ Then learn from the run, before replying:
 
 Only write to the shared artifact when `FACTORY_ARTIFACT_SLUG` is set and the user has opted in. `metrics.py export` sends generalised lessons and metrics. The `machine` field is a local anonymous id unless `FACTORY_MACHINE_NAME` is set. The `project` field is the neutral value `project` unless `FACTORY_SEND_PROJECT_NAME` is set. Never send the machine hostname. Never write any other client, person or company name, a run title, a path, code, figures or quoted content from the job to the artifact; what cannot be generalised stays in the project. Never share the artifact.
 
-Reply in the user's language, briefly: what was produced and where, how it was validated (what was actually run or opened), what does not pass or could not be verified, and the assumptions that would change the result if wrong. End with one line of metrics as printed by `finish` (lead time, rounds, agent success) the path of the spec, any lesson learned, and a reminder to accept or reject the delivery in the cockpit.
+Reply in the user's language, briefly: what was produced and where, how it was validated (what was actually run or opened), what does not pass or could not be verified, and the assumptions that would change the result if wrong, including those the assumption check marked unverifiable. End with one line of metrics as printed by `finish` (lead time, rounds, agent success) the path of the spec, any lesson learned, and a reminder to accept or reject the delivery in the cockpit.
 
 ## Cross-model review
 
