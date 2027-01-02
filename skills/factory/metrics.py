@@ -9,14 +9,15 @@
   metrics.py snapshot LESSONS [RUNS]        keep a local copy of the memory for the cockpit, from db_list files
   metrics.py pick FILE --tags a,b           choose the lessons that fit, from a db_list file
 
-Data lives in ~/.claude/factory (or $FACTORY_HOME).
+Data lives in $FACTORY_HOME, else $CLAUDE_CONFIG_DIR/factory, else ~/.claude/factory.
 """
 import argparse, hashlib, json, os, pathlib, re, sys, time, unicodedata
 
 import cockpit
 import ontology
 
-HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory")
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
 RUNS, HERE = HOME / "runs", pathlib.Path(__file__).resolve().parent
 VERDICTS = HOME / "verdicts.json"
 COCKPIT = f'python3 "{HERE / "cockpit.py"}"'

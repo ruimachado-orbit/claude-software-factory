@@ -27,7 +27,8 @@ sys.path.insert(0, str(HERE))
 import board
 import constitution as const
 
-HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory")
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
 SIGNALS_HOME = HOME / "signals"
 DISMISSED = SIGNALS_HOME / "dismissed.json"
 RUN_LOGS = SIGNALS_HOME / "runs"
@@ -405,7 +406,7 @@ def validate_config(cfg):
 
 def example_config_text():
     return """# Factory signals config — copy to .factory/signals.yaml and edit.
-# Factory 2.2: named routines. A 2.1 flat web/test/schedule file still loads as
+# Factory 2.3: named routines. A 2.1 flat web/test/schedule file still loads as
 # routine "default" automatically (read-compatible; save writes the routines form).
 
 enabled: true
@@ -493,7 +494,7 @@ routines:
         - command: "python3 -m unittest discover -s skills/factory/tests -q"
           name: unit
       non_functional:
-        - command: "python3 skills/factory/evals/evals.py check"
+        - command: "python3 skills/factory/evals/evals.py gate --min-pass-rate 1.0"
           name: grader-integrity
           kind: cost
       behavioural: []
@@ -1939,31 +1940,38 @@ def cockpit_scheduler_tick(workdirs):
 
 # --- CLI ---------------------------------------------------------------------
 
+def _workdir_parent():
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument("--workdir", default=argparse.SUPPRESS, help="project root")
+    return parent
+
+
 def main(argv=None):
+    wd = _workdir_parent()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--workdir", default=".", help="project root")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("validate-config", help="validate .factory/signals.yaml (incl. routines)")
-    sub.add_parser("example-config", help="print an example signals.yaml with routines")
-    run = sub.add_parser("run", help="collect and propose signals")
+    sub.add_parser("validate-config", parents=[wd], help="validate .factory/signals.yaml (incl. routines)")
+    sub.add_parser("example-config", parents=[wd], help="print an example signals.yaml with routines")
+    run = sub.add_parser("run", parents=[wd], help="collect and propose signals")
     run.add_argument("--source", choices=["web", "test", "all"], default="all")
     run.add_argument("--routine", default=None, help="run a single routine by name")
     run.add_argument("--dry-run", action="store_true")
     # Positional routine name: `/factory signals <routine>` → signals.py run <routine>
     run.add_argument("routine_pos", nargs="?", default=None, help="routine name (positional)")
-    sub.add_parser("list", help="list recent signal runs")
-    dis = sub.add_parser("dismiss", help="dismiss a signal card")
+    sub.add_parser("list", parents=[wd], help="list recent signal runs")
+    dis = sub.add_parser("dismiss", parents=[wd], help="dismiss a signal card")
     dis.add_argument("--id", required=True)
     dis.add_argument("--reason", required=True)
-    sub.add_parser("schedule-tick", help="run due routines if cockpit interval elapsed")
+    sub.add_parser("schedule-tick", parents=[wd], help="run due routines if cockpit interval elapsed")
 
-    routines = sub.add_parser("routines", help="list / validate / run named routines")
+    routines = sub.add_parser("routines", parents=[wd], help="list / validate / run named routines")
     rsub = routines.add_subparsers(dest="routines_cmd", required=True)
-    rsub.add_parser("list", help="list routines")
-    rval = rsub.add_parser("validate", help="validate one or all routines")
+    rsub.add_parser("list", parents=[wd], help="list routines")
+    rval = rsub.add_parser("validate", parents=[wd], help="validate one or all routines")
     rval.add_argument("name", nargs="?", default=None)
-    rrun = rsub.add_parser("run", help="run one routine")
+    rrun = rsub.add_parser("run", parents=[wd], help="run one routine")
     rrun.add_argument("name")
     rrun.add_argument("--dry-run", action="store_true")
     rrun.add_argument("--source", choices=["web", "test", "all"], default="all")

@@ -21,7 +21,8 @@ split in half until the broken change is found; that change goes back to its ses
 import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
-HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory")
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
 STORE = HOME / "lander"
 EVALS = HERE / "evals" / "evals.py"
 
@@ -122,6 +123,25 @@ def checks(wt, cmd, timeout):
         return False, f"the checks took more than {timeout} s"
 
 
+def confined_lock_path(wt_dir, rel):
+    """Resolve a lock-listed path under the worktree. Reject `..` and escapes."""
+    if not rel or not isinstance(rel, str):
+        return None
+    raw = rel.strip()
+    if not raw or os.path.isabs(raw):
+        return None
+    parts = pathlib.Path(raw).parts
+    if ".." in parts:
+        return None
+    root = pathlib.Path(wt_dir).resolve()
+    try:
+        resolved = (root / raw).resolve()
+        resolved.relative_to(root)
+    except (OSError, ValueError):
+        return None
+    return resolved
+
+
 def locked_acceptance_cmd(wt_dir):
     """Shell snippet that re-runs locked acceptance test files when a lock exists."""
     # Prefer any criteria-lock.json under the tree (common: specs/<slug>/criteria-lock.json).
@@ -138,16 +158,23 @@ def locked_acceptance_cmd(wt_dir):
             continue
         files = data.get("files") or list((data.get("fileHashes") or {}).keys())
         for rel in files:
-            p = pathlib.Path(wt_dir) / rel
+            p = confined_lock_path(wt_dir, rel)
+            if p is None:
+                parts.append("false")  # reject path escape; fail the gate closed
+                continue
+            safe = str(p.relative_to(pathlib.Path(wt_dir).resolve())).replace("\\", "/")
+            if '"' in safe or "$" in safe or "`" in safe:
+                parts.append("false")
+                continue
             if not p.is_file():
-                parts.append(f'test -f "{rel}"')
+                parts.append(f'test -f "{safe}"')
                 continue
             if p.suffix == ".py" or "test" in p.name:
-                parts.append(f'python3 -m pytest -q "{rel}" 2>/dev/null || python3 "{rel}"')
+                parts.append(f'python3 -m pytest -q "{safe}" 2>/dev/null || python3 "{safe}"')
             elif p.suffix in (".sh",):
-                parts.append(f'sh "{rel}"')
+                parts.append(f'sh "{safe}"')
             elif p.suffix == ".js" or p.suffix == ".mjs":
-                parts.append(f'node --test "{rel}" 2>/dev/null || node "{rel}"')
+                parts.append(f'node --test "{safe}" 2>/dev/null || node "{safe}"')
     if not parts:
         return "true"
     return " && ".join(parts)

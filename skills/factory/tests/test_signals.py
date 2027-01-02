@@ -108,6 +108,9 @@ test:
         with mock.patch("sys.stdout", new_callable=lambda: __import__("io").StringIO()):
             self.assertEqual(signals.main(["--workdir", str(self.work), "routines", "list"]), 0)
             self.assertEqual(signals.main(["--workdir", str(self.work), "routines", "validate"]), 0)
+            self.assertEqual(signals.main(["routines", "list", "--workdir", str(self.work)]), 0)
+            self.assertEqual(signals.main(["routines", "validate", "--workdir", str(self.work)]), 0)
+            self.assertEqual(signals.main(["validate-config", "--workdir", str(self.work)]), 0)
 
 
 class AutonomyAndDedupe(unittest.TestCase):

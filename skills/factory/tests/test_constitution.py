@@ -139,5 +139,58 @@ class YamlBlockScalars(unittest.TestCase):
         self.assertEqual(data["amendments"][0]["summary"], "Folded amendment text here.")
 
 
+class YamlInlineComments(unittest.TestCase):
+    def test_strips_unquoted_trailing_comments(self):
+        data = const.parse_simple_yaml(
+            "strategy: git_revert   # or: custom\n"
+            "quoted: \"keep # hash\"\n"
+            "url: https://example.com/health#frag\n"
+            "flag: true  # yes\n"
+        )
+        self.assertEqual(data["strategy"], "git_revert")
+        self.assertEqual(data["quoted"], "keep # hash")
+        self.assertEqual(data["url"], "https://example.com/health#frag")
+        self.assertEqual(data["flag"], True)
+
+    def test_shipped_example_validates(self):
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        example = repo / ".factory" / "ship.example.yaml"
+        self.assertTrue(example.is_file(), example)
+        parsed = const.parse_simple_yaml(example.read_text(encoding="utf-8"))
+        self.assertEqual(parsed["rollback"]["strategy"], "git_revert")
+        work = pathlib.Path(tempfile.mkdtemp(prefix="factory-ship-ex-"))
+        try:
+            dest = work / ".factory"
+            dest.mkdir()
+            (dest / "ship.yaml").write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+            import subprocess, sys
+            ship = pathlib.Path(__file__).resolve().parents[1] / "ship.py"
+            done = subprocess.run(
+                [sys.executable, "-B", str(ship), "validate", "--workdir", str(work)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn('"ok": true', done.stdout)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+class WorkdirFlagOrder(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="factory-const-wd-")
+        const.init_constitution(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_workdir_before_and_after_subcommand(self):
+        import io
+        from unittest import mock
+        with mock.patch("sys.stdout", new_callable=lambda: io.StringIO()):
+            self.assertEqual(const.main(["--workdir", self.tmp, "show"]), 0)
+            self.assertEqual(const.main(["show", "--workdir", self.tmp]), 0)
+            self.assertEqual(const.main(["path", "--workdir", self.tmp]), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

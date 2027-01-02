@@ -8,7 +8,8 @@ external services.
 import json, os, pathlib, re, secrets, shutil, subprocess, threading, time, urllib.error, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
-HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory")
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
 BOARD = HOME / "board"
 IDEAS = BOARD / "ideas"
 CARDS = BOARD / "cards"
