@@ -11,9 +11,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 FACTORY_JS = ROOT / "skills" / "factory" / "factory.js"
 CLAUDE = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"])
 HOME = pathlib.Path(os.environ["FACTORY_HOME"])
+DATA_ROOT = pathlib.Path(os.environ.get("FACTORY_DEMO_DATA", "/demo-data"))
 PROJECTS = {
-    "demo-invoice-parser": pathlib.Path("/demo-data/demo-invoice-parser"),
-    "demo-ledger-export": pathlib.Path("/demo-data/demo-ledger-export"),
+    "demo-invoice-parser": DATA_ROOT / "demo-invoice-parser",
+    "demo-ledger-export": DATA_ROOT / "demo-ledger-export",
 }
 
 
@@ -121,7 +122,8 @@ def main():
                     "input": {"pattern": "INV-", "description": "Find invoice ids in the fixture"},
                     "output": "fixtures/sample.csv: INV-100"}],
          "result": {"results": [{"id": "C2", "verdict": "pass", "evidence": "Bad rows are listed on stderr.", "category": "none"}],
-                    "issues": []}},
+                    "issues": [{"severity": "major", "category": "correctness", "where": "invoice_parser.py",
+                                "problem": "A skipped bad row was not reported on stderr."}]}},
         {"id": "val2", "label": "validate output · round 1", "phase": "Validate", "model": "claude-sonnet-5-6",
          "steps": [{"say": "Running the CLI the way a user would.", "tool": "Bash",
                     "input": {"command": "python3 invoice_parser.py fixtures/sample.csv", "description": "Validate final output"},
@@ -156,19 +158,30 @@ def main():
         run1: {"verdict": "accepted", "category": "", "reason": "Sample fixture parsed cleanly.", "at": int(ended + 30)}
     }, indent=1))
     write(HOME / "memory" / "lessons.json", json.dumps({
-        "keep-fixtures-small": {"rule": "Keep fixtures small enough to read in one screen.",
+        "keep-fixtures-small": {"ontology": "dev-v1", "rule": "Keep fixtures small enough to read in one screen.",
                                 "when": "A CLI is judged by running it on sample files.",
                                 "evidence": "A large fixture hid a skipped bad row.",
-                                "tags": ["cli", "python"], "wins": 4, "losses": 0, "status": "active"},
-        "report-skipped-rows": {"rule": "Print one warning per skipped input row.",
+                                "tags": ["cli", "python"], "wins": 4, "losses": 0, "status": "active",
+                                "appliesTo": {"stages": ["Validate"], "languages": ["python"], "kinds": ["cli"]}},
+        "report-skipped-rows": {"ontology": "dev-v1", "rule": "Print one warning per skipped input row.",
                                 "when": "A parser ignores invalid rows.",
                                 "evidence": "Silent skips made a total look complete.",
                                 "tags": ["cli"], "wins": 3, "losses": 1, "status": "enforced",
-                                "enforcedAs": "test_skipped_rows_warn"},
+                                "enforcedAs": "test_skipped_rows_warn", "evidenceRefs": ["runs/" + run1[:15]]},
     }, indent=1))
     write(HOME / "memory" / "runs.json", json.dumps({
-        run1[:15]: {"project": "demo-invoice-parser", "machine": "local-demo", "startedAt": started,
-                    "lessonsUsed": ["keep-fixtures-small"], "lessonsLearned": ["report-skipped-rows"]}
+        run1: {"ontology": "dev-v1", "kind": "command-line script", "project": "demo-invoice-parser", "machine": "local-demo",
+               "startedAt": started, "deliveredAt": ended + 20, "verdict": "delivered", "rounds": 1,
+               "agentsOk": 5, "agentsJudged": 5, "agentsTotal": 5, "firstPass": [2, 2], "tokens": 18000, "cost": None,
+               "leadTime": 120, "totalTime": 300, "test": False, "human": {"verdict": "accept", "at": int(ended + 30)},
+               "roles": {"Spec": {"ok": 1, "total": 1}, "Implement": {"ok": 1, "total": 1}, "Validate": {"ok": 2, "total": 2}},
+               "defects": {"correctness": [1, 1]},
+               "lessonsUsed": ["keep-fixtures-small"], "lessonsLearned": ["report-skipped-rows"]},
+        run2: {"ontology": "dev-v1", "kind": "command-line script", "project": "demo-ledger-export", "machine": "local-demo",
+               "startedAt": started + 120, "deliveredAt": started + 400, "verdict": "partial", "rounds": 1,
+               "agentsOk": 3, "agentsJudged": 3, "agentsTotal": 3, "firstPass": [2, 2], "tokens": 9000, "cost": None,
+               "leadTime": 80, "totalTime": 160, "test": False, "roles": {"Spec": {"ok": 1, "total": 1}, "Validate": {"ok": 1, "total": 1}},
+               "defects": {}, "lessonsUsed": ["keep-fixtures-small"], "lessonsLearned": []},
     }, indent=1))
     write(CLAUDE / "projects" / "demo-invoice-parser" / "memory" / "fixture-layout.md",
           "---\nname: fixture-layout\ndescription: Where sample invoices live\ntype: note\n---\n\nSample invoices live in fixtures/. See [[parser-errors]].\n")

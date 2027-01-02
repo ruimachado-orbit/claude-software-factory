@@ -14,6 +14,7 @@ Data lives in ~/.claude/factory (or $FACTORY_HOME).
 import argparse, hashlib, json, os, pathlib, re, sys, time, unicodedata
 
 import cockpit
+import ontology
 
 HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory")
 RUNS, HERE = HOME / "runs", pathlib.Path(__file__).resolve().parent
@@ -154,6 +155,7 @@ def record(run, seen, kind=None, used=(), learned=()):
                 roles[x["role"]] = (good + x["ok"], total + 1)
     # The run id holds the title, so only its timestamp leaves the machine.
     return {"path": f"runs/{run['id'][:15]}", "data": {
+        "ontology": ontology.version(),
         "kind": kind or run.get("kind") or "", "project": cockpit.project_label(run["workdir"]), "machine": cockpit.machine_label(),
         "cost": round(live["cost"], 2) if live.get("cost") is not None else None, "test": bool(live.get("test")), "startedAt": round(run["startedAt"]),
         "deliveredAt": round(run["deliveredAt"]) if run["deliveredAt"] else None,

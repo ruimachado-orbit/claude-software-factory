@@ -13,6 +13,7 @@ the only thing it writes is your verdict on a delivery (~/.claude/factory/verdic
 """
 import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
 from datetime import datetime
+import ontology
 
 CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
 HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
@@ -416,11 +417,13 @@ def memory(runs):
         for target in n["links"]:
             if target in notes and target != name:
                 links.append([f"n:{name}", f"n:{target}", "linked to"])
+    ontology.extend(nodes, links, runs, lessons, whole(HOME / "memory" / "runs.json") or {})
     seen = {}
     for a, b, name in links:
         seen.setdefault((a, b, name), 0)
         seen[(a, b, name)] += 1
     return {"nodes": list(nodes.values()), "links": [{"a": a, "b": b, "name": n, "count": c} for (a, b, n), c in seen.items()],
+            "ontology": ontology.memory_info(),
             "updated": os.stat(HOME / "memory" / "lessons.json").st_mtime if lessons else None}
 
 

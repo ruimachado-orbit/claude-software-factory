@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Development ontology `dev-v1` (`skills/factory/ontology/dev-v1.json`): the memory graph gains typed run, role, criterion, finding, decision and check nodes with relations (`targets`, `worked on`, `has criterion`, `yields`, `about`, `verdict`, `evidenced by`, `enforced by`). `ontology.py` validates a graph against the vocabulary and `cockpit.memory()` enriches the flat graph from runs, lessons and local transcripts.
+- Lesson documents may carry `ontology`, `appliesTo`, `evidenceRefs` and `enforcedAs`; exported run records include `ontology: "dev-v1"`.
+- `docs/demo/generate.py` writes ontology fields, a validator issue and accepts `FACTORY_DEMO_DATA` to choose where the demo project folders go.
+- Unit and end-to-end tests under `skills/factory/tests/`.
+
 ## 1.4.0 — 2027-01-01
 
 First public release of the Claude Code `/factory` skill.
