@@ -187,12 +187,12 @@ What it shows:
 - **Criteria and defects.** Spec criteria and validator verdicts by round, plus defects the validators reported, findings that came back after a fix, and assumptions the check found wrong or unverifiable.
 - **Hand-offs.** A run stopped by a recurring finding, or waiting for spec approval, appears under "items need you" with the likely cause. These runs do not count towards autonomy.
 - **Verdicts.** Accept or reject a delivery. A rejection can include a category and a one-line reason. That verdict is the only cockpit write.
-- **Lessons and the memory graph.** Lessons from `$FACTORY_HOME/memory/lessons.json`, their topics, the projects they were used in or learned in, Claude notes under the project memory folder, and `specs/memory.md` when that file exists.
+- **Lessons and the memory graph.** Lessons from `$FACTORY_HOME/memory/lessons.json`, their topics, the projects they were used in or learned in, Claude notes under the project memory folder, and `specs/memory.md` when that file exists. The graph is typed by the dev-v1 development ontology (see [Development ontology](#development-ontology-dev-v1)).
 - **Evals, mutation, cross-model review, and the lander queue.** Graded eval batches, A/B results, mutation scores and cross-model records from `specs/**/quality.json`, and the lander queue.
 
 ![Agent step trace for a fictional implementer, with a command and its output](docs/images/cockpit-step-trace.png)
 
-![Memory graph of fictional lessons, topics, projects and notes](docs/images/cockpit-memory-graph.png)
+![Memory graph of fictional lessons, runs, criteria, findings, checks, topics, projects and notes (dev-v1 ontology)](docs/images/cockpit-memory-graph.png)
 
 ![Regression evals for the fictional demo batch](docs/images/cockpit-evals.png)
 
@@ -218,7 +218,22 @@ HTTP endpoints, all on `127.0.0.1` only:
 
 The token is created on first start in `$FACTORY_HOME/cockpit.token` with mode 600. The page reads it from the URL hash and sends it as `X-Token`. Requests also have to use host `127.0.0.1` or `localhost`. The cockpit never controls an agent.
 
-The screenshots above use a fictional dataset (`demo-invoice-parser`, `demo-ledger-export`). Regenerate it with `docs/demo/generate.py` after setting `CLAUDE_CONFIG_DIR` and `FACTORY_HOME` to empty directories.
+The screenshots above use a fictional dataset (`demo-invoice-parser`, `demo-ledger-export`). Regenerate it with `docs/demo/generate.py` after setting `CLAUDE_CONFIG_DIR` and `FACTORY_HOME` to empty directories. `FACTORY_DEMO_DATA` changes where the fake project folders are written (default `/demo-data`).
+
+### Development ontology (dev-v1)
+
+The memory graph is a typed property graph. Its vocabulary lives in `skills/factory/ontology/dev-v1.json`:
+
+- **Classes:** `project`, `run`, `role`, `criterion`, `finding`, `decision`, `lesson`, `check`, `note`, `topic`.
+- **Relations:** `targets`, `worked on`, `has criterion`, `yields`, `about`, `verdict`, `topic`, `learned in`, `used in`, `evidenced by`, `enforced by`, `note of`, `linked to`.
+
+`ontology.py` validates a graph against this vocabulary and enriches the flat graph with development entities:
+
+- **Runs** from the shared `runs.json` snapshot and from local Claude Code transcripts: a run targets its project, has a verdict decision and is linked to the roles that worked on it.
+- **Acceptance criteria** and **findings** from locally discovered runs: failed criteria and validator issues link to the run and, when they fail a criterion, to that criterion.
+- **Checks** from enforcement: a lesson with `enforcedAs` is linked to a `check` node. `evidenceRefs` (artifact-safe ids such as `runs/<first 15 characters>`) link a lesson to the runs, findings or criteria it cites; `appliesTo` records the stages, languages and kinds of work it covers.
+
+Privacy: shared documents carry only generalised lessons, metrics, counts, enums and artifact-safe ids — never titles, paths, code, evidence texts, client or person names. The local cockpit may show local paths already present in run records.
 
 ### Evals
 
@@ -255,6 +270,9 @@ skills/factory/factory.js
 skills/factory/cockpit.py
 skills/factory/cockpit.html
 skills/factory/cloud/index.html
+skills/factory/ontology.py
+skills/factory/ontology/dev-v1.json
+skills/factory/tests/
 skills/factory/metrics.py
 skills/factory/codegraph.py
 skills/factory/crossreview.py

@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Unit and end-to-end tests
+        run: python3 -m unittest discover -s skills/factory/tests -v
+      - name: Node loop and recurrence tests
+        run: node --test tests/*.test.mjs
+      - name: Eval grader checks
+        run: python3 skills/factory/evals/evals.py check
+      - name: Compile Python sources
+        run: python3 -m py_compile skills/factory/*.py skills/factory/evals/evals.py skills/factory/evals/tasks/*/grade.py docs/demo/generate.py skills/factory/tests/*.py
+      - name: Cockpit JSON smoke test
+        run: python3 skills/factory/cockpit.py --json > /dev/null

@@ -10,6 +10,11 @@ Three loop safeguards. Thanks to Alex Liverant for suggesting these safeguards.
 - The cockpit shows the new statuses, recurring findings, assumption checks, and the recurrence diagnosis. Hand-offs do not count towards autonomy.
 - Fixed: the workflow result referenced `crossLog` outside the round loop where it was declared, so a run failed at its final step.
 - Added `tests/` with Node tests for recurrence detection and a simulated run of the loop with fake agents.
+- Development ontology `dev-v1` (`skills/factory/ontology/dev-v1.json`): the memory graph gains typed run, role, criterion, finding, decision and check nodes with relations (`targets`, `worked on`, `has criterion`, `yields`, `about`, `verdict`, `evidenced by`, `enforced by`). `ontology.py` validates a graph against the vocabulary and `cockpit.memory()` enriches the flat graph from runs, lessons and local transcripts.
+- Lesson documents may carry `ontology`, `appliesTo`, `evidenceRefs` and `enforcedAs`; exported run records include `ontology: "dev-v1"`.
+- `docs/demo/generate.py` writes ontology fields, a validator issue and accepts `FACTORY_DEMO_DATA` to choose where the demo project folders go.
+- Unit and end-to-end tests under `skills/factory/tests/`.
+- Repository guardrails: CI workflow (`test` check), CODEOWNERS, pull-request template, `SECURITY.md`, `docs/repository-guardrails.md`, and a ruleset protecting `main` and `v*` tags.
 
 ## 1.4.0 — 2027-01-01
 
