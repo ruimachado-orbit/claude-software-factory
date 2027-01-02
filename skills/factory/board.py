@@ -14,8 +14,9 @@ IDEAS = BOARD / "ideas"
 CARDS = BOARD / "cards"
 LOCK = threading.Lock()
 
-COLUMNS = ("todo", "development", "review", "done")
+COLUMNS = ("signals", "todo", "development", "review", "done")
 COLUMN_LABELS = {
+    "signals": "Signals",
     "todo": "To do",
     "development": "Development",
     "review": "Review",
@@ -23,8 +24,9 @@ COLUMN_LABELS = {
 }
 # Run states that mean a person must look: approval gate, escalation, delivery wait, failures.
 REVIEW_STATES = frozenset({
-    "spec_approval", "recurring", "blocked", "spec_conflict",
+    "spec_approval", "awaiting_approval", "recurring", "blocked", "spec_conflict",
     "passed", "partial", "failed", "error", "stalled", "max_rounds", "budget", "stopped",
+    "criteria_tampered", "constitution_violation",
 })
 START_COOLDOWN = 90  # seconds; refuse a second start while the first is still spinning up
 
@@ -312,6 +314,7 @@ def create_card_from_spec(body):
     except (TypeError, ValueError):
         rounds = 4
     rounds = max(1, min(20, rounds))
+    from_signal = bool(body.get("fromSignal") or body.get("signalId") or (body.get("tags") and "auto-discovered" in (body.get("tags") or [])))
     card = {
         "id": new_id("card"),
         "title": title,
@@ -321,7 +324,8 @@ def create_card_from_spec(body):
         "workdir": workdir,
         "goal": str(body.get("goal") or title)[:2000],
         "rounds": rounds,
-        "approveSpec": bool(body.get("approveSpec")),
+        # Auto-discovered work always pauses for human spec approval.
+        "approveSpec": True if from_signal else bool(body.get("approveSpec")),
         "stopOnRecurring": body.get("stopOnRecurring", True) is not False,
         "budget": (str(body.get("budget")).strip() if body.get("budget") not in (None, "") else None),
         "runKey": None,
@@ -331,6 +335,15 @@ def create_card_from_spec(body):
         "createdAt": now(),
         "updatedAt": now(),
     }
+    if from_signal:
+        card["fromSignal"] = True
+        card["tags"] = list(body.get("tags") or ["auto-discovered"])
+        if "auto-discovered" not in card["tags"]:
+            card["tags"].insert(0, "auto-discovered")
+        for key in ("signalSource", "signalType", "evidence", "summary", "confidence",
+                    "constitutionArticles", "fingerprint"):
+            if body.get(key) is not None:
+                card[key] = body[key]
     save_card(card)
     return card
 
@@ -348,7 +361,11 @@ def update_card(card_id, body):
         if "rounds" in body:
             card["rounds"] = max(1, min(20, int(body["rounds"])))
         if "approveSpec" in body:
-            card["approveSpec"] = bool(body["approveSpec"])
+            # Signal-originated cards cannot turn off the approval gate.
+            if card.get("fromSignal") or "auto-discovered" in (card.get("tags") or []):
+                card["approveSpec"] = True
+            else:
+                card["approveSpec"] = bool(body["approveSpec"])
         if "stopOnRecurring" in body:
             card["stopOnRecurring"] = bool(body["stopOnRecurring"])
         if "budget" in body:
@@ -432,7 +449,8 @@ def can_start_run(card):
 
 def factory_prompt(card):
     flags = [f"--rounds {int(card.get('rounds') or 4)}"]
-    if card.get("approveSpec"):
+    # Signal-originated cards always force --approve-spec (human-in-the-loop).
+    if card.get("approveSpec") or card.get("fromSignal") or "auto-discovered" in (card.get("tags") or []):
         flags.append("--approve-spec")
     if card.get("stopOnRecurring") is False:
         flags.append("--no-recurrence-stop")
@@ -447,11 +465,21 @@ def factory_prompt(card):
         "Refine and freeze it in the Spec phase; do not replace the user's decisions. "
         "Register the run with metrics.py start, start the cockpit with --no-open if needed, "
         "and launch factory.js as usual."
+        + (
+            " This card originated from an auto-discovered signal: cite constitution articles "
+            "in the spec and keep --approve-spec on."
+            if card.get("fromSignal") or "auto-discovered" in (card.get("tags") or [])
+            else ""
+        )
     )
 
 
 def start_factory_run(card):
     """Spawn Claude Code to run /factory for this card's spec. Local only."""
+    if card.get("column") == "signals":
+        raise RuntimeError(
+            "Signals never start runs. Promote to To do or turn into a spec first."
+        )
     ok, reason = can_start_run(card)
     if not ok:
         raise RuntimeError(reason)
@@ -464,8 +492,11 @@ def start_factory_run(card):
     workdir = card["workdir"]
     if not pathlib.Path(workdir).is_dir():
         raise RuntimeError("card workdir does not exist")
-    if not pathlib.Path(card["specPath"]).is_file():
+    if not card.get("specPath") or not pathlib.Path(card["specPath"]).is_file():
         raise RuntimeError("card spec file is missing")
+    # Invariant: auto-discovered cards always carry --approve-spec.
+    if card.get("fromSignal") or "auto-discovered" in (card.get("tags") or []):
+        card["approveSpec"] = True
     log_dir = BOARD / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_path = log_dir / f"{card['id']}.log"
@@ -514,7 +545,11 @@ def link_run_key(card_id, run_key):
 
 
 def move_card(card_id, column, runs_by_key=None):
-    """Move a card. Moving into Development starts a factory run (once)."""
+    """Move a card. Moving into Development starts a factory run (once).
+
+    Signals never start runs: leave the Signals column via promote / turn-into-spec
+    APIs, or by moving to To do (which forces --approve-spec for signal cards).
+    """
     if column not in COLUMNS:
         raise ValueError("invalid column")
     with LOCK:
@@ -524,6 +559,10 @@ def move_card(card_id, column, runs_by_key=None):
         current = card.get("column") or "todo"
         if column == current and column != "development":
             return card
+        if current == "signals" and column == "development":
+            raise RuntimeError(
+                "Signals never start runs. Promote to To do or turn into a spec first."
+            )
         if current == "development" and column == "todo" and (
             pid_alive(card.get("runPid")) or card.get("runState") == "running"
         ):
@@ -533,6 +572,12 @@ def move_card(card_id, column, runs_by_key=None):
                 raise RuntimeError("Run already in progress for this card.")
             # Starting sets column to development.
             return start_factory_run(card)
+        if current == "signals" and column == "todo":
+            card["column"] = "todo"
+            if card.get("fromSignal") or "auto-discovered" in (card.get("tags") or []):
+                card["approveSpec"] = True
+                card["fromSignal"] = True
+            return save_card(card)
         card["column"] = column
         return save_card(card)
 
@@ -572,6 +617,8 @@ def board_state(runs=None):
 
 
 def _spec_preview(path, n=280):
+    if not path:
+        return ""
     try:
         text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:

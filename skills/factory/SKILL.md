@@ -1,7 +1,7 @@
 ---
 name: factory
 description: Autonomous spec-driven production loop. Opus writes the spec, plans and reviews, Sonnet implements and validates, and the loop repeats until every acceptance criterion passes, for code, documents, research, data or any other deliverable.
-argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]"
+argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land] | signals | constitution init"
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,19 @@ The user typed /factory, which is their opt-in to the Workflow tool for this req
 They want a finished, validated result without being consulted along the way, with two exceptions: `--approve-spec` asks them to approve the acceptance criteria before anything is built, and a defect that comes back after a fix stops the loop and hands the decision to them.
 You are the main agent: you frame the job, launch the loop, and own the final verdict.
 
-If the request is `cockpit`, first refresh the memory it shows if a memory artifact is configured (`FACTORY_ARTIFACT_SLUG`) and can be reached: `db_list` both collections as in step 4 and run `metrics.py snapshot`. Then run `python3 ${CLAUDE_SKILL_DIR}/cockpit.py`, which opens the dashboard in the browser, give the user the address it prints and stop there: no agents, no metrics. The cockpit Overview is read-only aside from delivery verdicts; the Planning board tab can chat locally, draft specs, and start a `/factory` run when a card moves to Development (via the Claude Code CLI on this machine). For `cockpit stop`, run it with `--stop` instead.
+If the request is `cockpit`, first refresh the memory it shows if a memory artifact is configured (`FACTORY_ARTIFACT_SLUG`) and can be reached: `db_list` both collections as in step 4 and run `metrics.py snapshot`. Then run `python3 ${CLAUDE_SKILL_DIR}/cockpit.py`, which opens the dashboard in the browser, give the user the address it prints and stop there: no agents, no metrics. The cockpit Overview is read-only aside from delivery verdicts; the Planning board tab can chat locally, draft specs, review **Signals**, and start a `/factory` run when a card moves to Development (via the Claude Code CLI on this machine). Signals never start runs by themselves. For `cockpit stop`, run it with `--stop` instead.
+
+If the request starts with `signals`, run the signals helper instead of the production loop:
+- bare `signals` / `signals run` → `python3 ${CLAUDE_SKILL_DIR}/signals.py run --workdir "<project root>"` (optional `--source web|test|all`, `--dry-run`)
+- `signals validate-config` → `signals.py validate-config --workdir ...`
+- `signals list` → recent signal runs (with token/cost when recorded)
+- `signals dismiss --id <card-id> --reason "..."` → remember the dismissal fingerprint
+Print the JSON result, remind the user that proposed cards land in the Planning board **Signals** column and never auto-start, and stop.
+
+If the request starts with `constitution`, run the constitution helper:
+- `constitution init` → `python3 ${CLAUDE_SKILL_DIR}/constitution.py init --workdir "<project root>"` (optional `--draft` to seed notes from README, `--force` to replace)
+- `constitution show` / `constitution check --text <file>` as asked
+Never edit an existing constitution except when the user explicitly passed `--force` to `init`. The factory must not amend constitutions during a normal run. Import from `.specify/` happens automatically when `.factory/constitution.md` is missing.
 
 If the request is `evals`, optionally followed by options, read `${CLAUDE_SKILL_DIR}/evals/README.md` and follow it instead of everything below. `evals --ab <old> <new>` compares two versions of the factory and keeps the new one only if it wins.
 
@@ -32,6 +44,8 @@ Pick the working directory. Use the project the request concerns. For a new deli
 If the request points to an existing spec, use that file as `specPath`. Otherwise use `<workdir>/specs/<short-slug>/spec.md`. The factory writes the spec before anything is built, then freezes it.
 
 **Spec-kit (optional).** If `<workdir>/.specify/` exists with `spec.md`, `plan.md`, and a constitution (`constitution.md` or `memory/constitution.md`), read those files and pass a short digest in `specify` (and fold the constitution into `decisions`). Factory only reads the files — there is no Python/uv or other installer dependency for users who do not use spec-kit.
+
+**Constitution.** Prefer `<workdir>/.factory/constitution.md`. If it is missing and a spec-kit constitution exists, import a copy into `.factory/` once (human-owned afterwards). Pass a short article list in Workflow arg `constitution`, and set `constitutionHelper` to `${CLAUDE_SKILL_DIR}/constitution.py`. Specs must cite articles; a failed check returns `constitution_violation`. Never edit the constitution during the loop.
 
 **Recall what earlier runs taught.** Shared memory is optional. If the environment variable `FACTORY_ARTIFACT_SLUG` is set, it names a private Claude artifact on the user's own account (collections `lessons` and `runs`). If `FACTORY_ARTIFACT_URL` is also set, that is the artifact page. If the slug is unset, skip every `db_*` step in this skill, skip the shared dashboard, and continue with the local cockpit only. The artifact tools come from the claude-artifacts server; find them with ToolSearch if they are not loaded.
 
@@ -83,6 +97,8 @@ Call Workflow with `scriptPath` set to `factory.js` in this skill's directory (`
 | `stopOnRecurrence` | `false` with `--no-recurrence-stop`, otherwise omit (on by default) |
 | `checkAssumptions` | `false` with `--no-assumption-check`, otherwise omit (on by default) |
 | `specify` | optional short digest of `.specify/` files when present |
+| `constitution` | optional short digest of `.factory/constitution.md` articles and autonomy level |
+| `constitutionHelper` | `${CLAUDE_SKILL_DIR}/constitution.py` when a constitution is in play |
 | `criteriaRevision` | optional `{ reason, by, acceptanceTests? }` after a human reviewed a change to locked acceptance tests |
 | `approved`, `assumptionCheck` | only when relaunching after the user approved the spec; see step 3 |
 
@@ -104,6 +120,7 @@ The workflow returns `status`, `criteria` with evidence, `openIssues`, `minorIss
 - **Real gap:** launch the workflow again with the same `args` (same `specPath` and `startedAt`) plus `feedback`, an array of the specific defects you found. The plan is then made for the gap only. At most 2 relaunches.
 - **`stalled`, `max_rounds`, `budget` or `error`:** read `openIssues` and `specDiagnosis` (spec-first: whether the frozen criteria are at fault before suggesting more implementation). Relaunch only if you can add something new: a missing fact, a clarified criterion, a different approach, or a higher `--budget`. Otherwise finish with what exists and say plainly what does not pass.
 - **`criteria_tampered`:** locked acceptance tests were edited after the freeze. Show `lockViolation`. Do not keep going. Restore the tests or record a reviewed change via `criteriaRevision` and relaunch only after the user agrees.
+- **`constitution_violation`:** the spec failed the constitution check (missing/unknown citations or rule conflicts). Show `constitutionCheck`. Do not implement. Ask the user to amend the spec (or, themselves, the constitution) and relaunch.
 - **`spec_conflict`:** `specProblems` says which requirement is wrong or impossible. Decide what the user would want, put the correction in `feedback` and relaunch. The spec's changelog keeps the trace, and you report the change at the end.
 - **`blocked`:** something only the user can supply, such as a credential or a decision. Finish everything that does not depend on it, then ask for exactly that.
 - **`awaiting_approval`:** only with `--approve-spec`. Nothing has been built. Show the user the `requirements` and `criteria` (id, text, how it is checked), any `specChanges`, and every entry of `unverifiedAssumptions` with its evidence: a `wrong` one with what is actually true, an `unverifiable` one as a question for them. Ask them to approve or edit, with AskUserQuestion when it is available, and wait. Apply their edits to the spec file yourself and note them under its Changelog; put their answers about assumptions in `context`. Then relaunch with the same `args` plus `approved: true` and `assumptionCheck` copied from the result. The spec is then frozen: if a later relaunch with `feedback` would change the criteria, drop `approved` so the amended spec goes through the gate again. This relaunch does not count towards the limit of 2.

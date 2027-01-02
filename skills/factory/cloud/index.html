@@ -55,7 +55,10 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 .chat{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--page)}
 .chat .bubble{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card)}.chat .bubble.user{border-color:var(--opus)}
 .chat-form{display:flex;gap:8px;margin-top:10px;align-items:stretch}.chat-form textarea{flex:1;min-height:64px}
-.kanban{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(160px,1fr));align-items:start}
+.kanban{display:grid;gap:12px;grid-template-columns:repeat(5,minmax(140px,1fr));align-items:start}
+.tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:2px 4px 0 0;color:var(--mute)}
+.sig-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sig-actions button{min-height:40px;font-size:12px;padding:6px 8px}
 .col{min-height:220px;background:var(--page);border:1px solid var(--line);border-radius:8px;padding:10px}.col h3{margin:0 0 8px;font-size:13px;color:var(--mute);font-weight:600}
 .col.drag,.col.drop-target{outline:2px dashed var(--opus);background:color-mix(in srgb,var(--opus) 8%,var(--page))}
 .kcard{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-top:8px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.kcard:active{cursor:grabbing}.kcard .mute{font-size:12px;margin-top:4px}
@@ -67,7 +70,8 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 .spec-box{width:100%;min-height:220px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
 #spec-panel[hidden]{display:none!important}#spec-panel{margin-top:16px}
 .views button,.tabs button{min-height:44px;padding:10px 14px}
-@media(max-width:1100px){.kanban{grid-template-columns:repeat(2,minmax(160px,1fr))}}
+@media(max-width:1200px){.kanban{grid-template-columns:repeat(3,minmax(140px,1fr))}}
+@media(max-width:900px){.kanban{grid-template-columns:repeat(2,minmax(140px,1fr))}}
 @media(max-width:720px){.kanban{grid-template-columns:minmax(0,1fr)}.chat-form{flex-direction:column}.fl{min-width:0}main{padding:12px 10px 48px}header{align-items:flex-start}}
 </style><script>window.hostTheme=document.documentElement.dataset.theme||'';try{const t=localStorage.getItem('factory-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script></head><body><main>
 <header><h1>Factory cockpit</h1><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div class="views" id="views" role="tablist" aria-label="Cockpit views" hidden><button type="button" data-view="overview" aria-pressed="true">Overview</button><button type="button" data-view="board" aria-pressed="false">Planning board</button></div><select id="fP" aria-label="Project" hidden></select><select id="fM" aria-label="Machine" hidden></select><label><input type="checkbox" id="tests"> Include tests</label><label>Theme <select id="theme"><option value="">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><span id="net" role="status">Connecting</span></div></header>
@@ -86,9 +90,10 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 </div>
 <section id="view-board" class="card" hidden>
 <div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:end;margin-bottom:12px">
-  <div><h2>Planning board</h2><p class="mute">Ideas chat, turn into a factory spec, then drag (or Move to…) cards across To do → Development → Review → Done. Binds to localhost; open via Tailscale Serve if needed.</p></div>
+  <div><h2>Planning board</h2><p class="mute">Signals (auto-discovered) → To do → Development → Review → Done. Ideas chat still drafts specs. Signals never start runs; auto-discovered cards force --approve-spec.</p></div>
   <p class="mute" id="boardMeta"></p>
 </div>
+<p class="mute" id="signalRuns" style="margin:0 0 12px"></p>
 <div class="board-layout">
   <div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between"><h3>Ideas</h3><button type="button" id="ideaNew">New idea</button></div>
@@ -130,7 +135,7 @@ const dur=s=>{if(s==null||!isFinite(s))return'–';s=Math.max(0,Math.round(s));r
 const usd=v=>v==null?'–':'$'+v.toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2}),big=n=>n>=1e6?(n/1e6).toLocaleString('en',{maximumFractionDigits:1})+' M':n>=1e3?Math.round(n/1e3)+'k':String(n);
 const when=t=>t?new Date(t*1000).toLocaleString('en',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–',pct=(a,b)=>b?Math.round(100*a/b)+'%':'–';
 const sum=(x,f)=>x.reduce((a,b)=>a+(f(b)||0),0),med=x=>{x=[...x].sort((a,b)=>a-b);const m=x.length>>1;return x.length?x.length%2?x[m]:(x[m-1]+x[m])/2:null};
-const ST={running:['run','Running'],passed:['good','Approved by the factory'],stopped:['idle','Stopped'],stalled:['bad','No progress'],max_rounds:['bad','Out of rounds'],blocked:['warn','Blocked'],spec_conflict:['warn','Spec conflict'],recurring:['warn','Finding came back'],awaiting_approval:['warn','Awaiting spec approval'],budget:['bad','Out of budget'],criteria_tampered:['bad','Acceptance tests edited'],failed:['bad','Failed'],partial:['warn','Partial'],error:['bad','Error']};
+const ST={running:['run','Running'],passed:['good','Approved by the factory'],stopped:['idle','Stopped'],stalled:['bad','No progress'],max_rounds:['bad','Out of rounds'],blocked:['warn','Blocked'],spec_conflict:['warn','Spec conflict'],recurring:['warn','Finding came back'],awaiting_approval:['warn','Awaiting spec approval'],budget:['bad','Out of budget'],criteria_tampered:['bad','Acceptance tests edited'],constitution_violation:['bad','Constitution violation'],failed:['bad','Failed'],partial:['warn','Partial'],error:['bad','Error']};
 const badge=r=>{const h=r.human?.verdict,[c,t]=h==='accepted'?['good','Accepted by you']:h==='rejected'?['bad','Rejected by you']:ST[r.state]||['idle',r.state];return`<span class="i ${c}">${esc(t)}</span>`};
 const CATS=['missing requirement','logic error','edge case','does not work','unsupported fact','inconsistency','form'];
 const CAT_ALIAS={'requisito em falta':'missing requirement','erro de lógica':'logic error','caso limite':'edge case','não funciona':'does not work','facto sem suporte':'unsupported fact','incoerência':'inconsistency','forma':'form','nenhuma':'none','none':'none'};
@@ -146,6 +151,7 @@ function attention(){
     if(['blocked','spec_conflict'].includes(r.state))q.push([1,'warn',r,(l?.blocked||[]).join(' ')||'Needs a decision from you.']);
     if(r.state==='recurring')q.push([1,'warn',r,`A finding came back after a fix, so the loop stopped${l?.escalation?` after round ${l.escalation.roundsUsed} of ${l.escalation.maxRounds}`:''}. Likely cause: ${l?.escalation?.cause||'see the chat'}${l?.specDiagnosis?.diagnosis?` Spec diagnosis: ${l.specDiagnosis.diagnosis}`:''}`]);
     if(r.state==='awaiting_approval')q.push([1,'warn',r,`Acceptance criteria are waiting for your approval in the chat. Nothing has been built yet.${(l?.assumptionCheck||[]).some(c=>c.status!=='confirmed')?' Some assumptions about the code are wrong or unverifiable.':''}`]);
+    if(r.state==='constitution_violation')q.push([1,'bad',r,`The spec failed the constitution check.${l?.constitutionCheck?.message?` ${l.constitutionCheck.message}`:''}`]);
     if(r.state==='criteria_tampered')q.push([1,'bad',r,`Locked acceptance tests were edited after the freeze.${l?.lockViolation?.note?` ${l.lockViolation.note}`:''}`]);
     if(['stalled','max_rounds','budget','error','failed'].includes(r.state))q.push([2,'bad',r,`${ST[r.state][1]}. ${l?.open.length||0} open item(s).${l?.specDiagnosis?.diagnosis?` Spec-first: ${l.specDiagnosis.diagnosis}`:''}`]);
     if(['passed','partial'].includes(r.state))q.push([3,'run',r,'Delivery waiting for your verdict. Without it, there is no way to know whether the validators were right.']);
@@ -362,8 +368,8 @@ function plus(){
 }
 function draw(){attention();flow();showStep();live();tiles();stages();defects();evals();plus();graph();table();detail();boardDraw();$('asof').textContent=S.pricesAsOf}
 let DB=null,VIEW='overview',ideaId=null,ideaBusy=false,draftIdeaId=null,ptrDrag=null;
-const COLS=[{id:'todo',label:'To do'},{id:'development',label:'Development'},{id:'review',label:'Review'},{id:'done',label:'Done'}];
-const runBadge=c=>{const st=c.runState,h=c.human;if(h==='accepted')return'Accepted';if(st==='running'||c.startingAt)return'Starting / running';if(st==='spec_approval')return'Spec awaiting approval';if(st==='recurring')return'Finding recurred';if(st==='passed'||st==='partial')return'Delivery awaiting verdict';if(st)return ST[st]?.[1]||st;return c.column==='todo'?'Ready':'';};
+const COLS=[{id:'signals',label:'Signals'},{id:'todo',label:'To do'},{id:'development',label:'Development'},{id:'review',label:'Review'},{id:'done',label:'Done'}];
+const runBadge=c=>{const st=c.runState,h=c.human;if(c.column==='signals')return`Signal · ${c.signalSource||'auto'} · conf ${Math.round(100*(c.confidence||0))}%`;if(h==='accepted')return'Accepted';if(st==='running'||c.startingAt)return'Starting / running';if(st==='spec_approval'||st==='awaiting_approval')return'Spec awaiting approval';if(st==='constitution_violation')return'Constitution violation';if(st==='recurring')return'Finding recurred';if(st==='passed'||st==='partial')return'Delivery awaiting verdict';if(st)return ST[st]?.[1]||st;if(c.fromSignal||(c.tags||[]).includes('auto-discovered'))return'Ready · approve-spec forced';return c.column==='todo'?'Ready':'';};
 function setView(v){if(CLOUD)return;VIEW=v;$('view-overview').hidden=v!=='overview';$('view-board').hidden=v!=='board';
   $('views').querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));
   try{localStorage.setItem('factory-view',v)}catch{}if(v==='board')boardDraw()}
@@ -379,6 +385,8 @@ async function moveCardTo(id,column){
 function boardDraw(){
   if(CLOUD||!S)return;$('views').hidden=false;const B=S.board||{ideas:[],cards:[],columns:[],claude:false,apiKeyFallback:false};
   $('boardMeta').textContent=(B.claude?'Claude Code on PATH':'Claude Code not found')+(B.apiKeyFallback?' · API key fallback available for ideas/spec':'')+(B.claude?'':' · runs need the CLI');
+  const sruns=B.signalRuns||[];
+  if($('signalRuns'))$('signalRuns').textContent=sruns.length?('Signal runs: '+sruns.slice(0,5).map(r=>`${r.id||'?'} · ${r.proposed||0} proposed · tokens ${r.tokens||0}${r.cost!=null?' · $'+r.cost:''}`).join(' · ')):'No signal runs logged yet. Use /factory signals or wait for the cockpit scheduler.';
   // Keep the kanban DOM stable while a pointer drag is in progress so the
   // 3s poll cannot wipe the drop-target highlight mid-gesture (iPad).
   if(ptrDrag){$('ideaSpec').disabled=!ideaId||ideaBusy;return}
@@ -387,8 +395,13 @@ function boardDraw(){
   const cards=B.cards||[];
   $('kanban').innerHTML=cols.map(col=>{const xs=cards.filter(c=>c.column===col.id);
     return`<div class="col" data-col="${esc(col.id)}"><h3>${esc(col.label)} · ${xs.length}</h3>${xs.map(c=>{
-      const opts=cols.filter(x=>x.id!==col.id).map(x=>`<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('');
-      return`<article class="kcard${c.startingAt?' busy':''}" data-card="${esc(c.id)}" aria-grabbed="false"><b>${esc(c.title)}</b><p class="mute">${esc(runBadge(c))}${c.runKey?` · run ${c.runKey}`:''}</p><p class="mute">${esc((c.specPreview||'').slice(0,120))}</p><div class="card-actions">${c.runKey?`<button type="button" class="link" data-open-run="${esc(c.runKey)}">Open run</button>`:''}<label class="mute" style="flex:1 1 140px">Move to… <select class="move-to" data-move="${esc(c.id)}" aria-label="Move ${esc(c.title)} to another column"><option value="">Choose column</option>${opts}</select></label></div>${c.startError?`<p class="mute i bad">${esc(c.startError)}</p>`:''}</article>`}).join('')||'<p class="mute">Drop a card here.</p>'}</div>`}).join('');
+      const isSig=col.id==='signals';
+      const moveCols=cols.filter(x=>x.id!==col.id&&!(isSig&&x.id==='development'));
+      const opts=moveCols.map(x=>`<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('');
+      const tags=(c.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('');
+      const preview=isSig?((c.summary||'')+(c.evidence&&c.evidence.length?` · evidence: ${c.evidence[0]}`:'')):(c.specPreview||'');
+      const sigBtns=isSig?`<div class="sig-actions"><button type="button" data-sig-promote="${esc(c.id)}">Promote to To do</button><button type="button" data-sig-spec="${esc(c.id)}">Turn into spec</button><button type="button" data-sig-dismiss="${esc(c.id)}">Dismiss</button></div>`:'';
+      return`<article class="kcard${c.startingAt?' busy':''}" data-card="${esc(c.id)}" aria-grabbed="false"><b>${esc(c.title)}</b><div>${tags}</div><p class="mute">${esc(runBadge(c))}${c.runKey?` · run ${c.runKey}`:''}${c.approveSpec?' · approve-spec':''}</p><p class="mute">${esc(String(preview||'').slice(0,140))}</p>${sigBtns}<div class="card-actions">${c.runKey?`<button type="button" class="link" data-open-run="${esc(c.runKey)}">Open run</button>`:''}<label class="mute" style="flex:1 1 140px">Move to… <select class="move-to" data-move="${esc(c.id)}" aria-label="Move ${esc(c.title)} to another column"><option value="">Choose column</option>${opts}</select></label></div>${c.startError?`<p class="mute i bad">${esc(c.startError)}</p>`:''}</article>`}).join('')||`<p class="mute">${col.id==='signals'?'No signals yet.':'Drop a card here.'}</p>`}</div>`}).join('');
   $('ideaSpec').disabled=!ideaId||ideaBusy;
 }
 async function loadIdea(id){ideaId=id;$('ideaErr').textContent='';$('ideaTitle').textContent='Loading…';boardDraw();
@@ -408,10 +421,18 @@ $('specConfirm')?.addEventListener('click',async()=>{
   $('specErr').textContent='Saving…';try{const card=await api('/api/board/cards',{title:$('specName').value,spec:$('specText').value,ideaId:draftIdeaId,workdir:$('specWork').value.trim(),rounds:+$('specRounds').value||4,budget:$('specBudget').value.trim(),approveSpec:$('specApprove').checked,stopOnRecurring:$('specRecurring').checked});
     $('spec-panel').hidden=true;$('specErr').textContent='';S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id)];boardDraw()}catch(e){$('specErr').textContent=e.message}});
 $('kanban')?.addEventListener('change',e=>{const s=e.target.closest('select[data-move]');if(!s||!s.value)return;const id=s.dataset.move,column=s.value;s.value='';moveCardTo(id,column)});
-$('kanban')?.addEventListener('click',e=>{const r=e.target.closest('[data-open-run]');if(!r)return;setView('overview');pick=r.dataset.openRun;draw();$('detail').scrollIntoView({behavior:'smooth'})});
+$('kanban')?.addEventListener('click',async e=>{
+  const r=e.target.closest('[data-open-run]');if(r){setView('overview');pick=r.dataset.openRun;draw();$('detail').scrollIntoView({behavior:'smooth'});return}
+  const promo=e.target.closest('[data-sig-promote]');
+  if(promo){try{const card=await api(`/api/signals/${promo.dataset.sigPromote}/promote`,{});S.board.cards=(S.board.cards||[]).map(c=>c.id===card.id?{...c,...card}:c);boardDraw()}catch(err){alert(err.message)}return}
+  const spec=e.target.closest('[data-sig-spec]');
+  if(spec){try{$('net').textContent='Drafting spec from signal…';const card=await api(`/api/signals/${spec.dataset.sigSpec}/spec`,{});S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id&&c.id!==spec.dataset.sigSpec)];boardDraw();$('net').textContent='Live'}catch(err){alert(err.message);$('net').textContent='Live'}return}
+  const dis=e.target.closest('[data-sig-dismiss]');
+  if(dis){const reason=prompt('Dismiss reason (remembered to avoid re-suggesting):');if(reason==null||!String(reason).trim())return;try{await api(`/api/signals/${dis.dataset.sigDismiss}/dismiss`,{reason:String(reason).trim()});S.board.cards=(S.board.cards||[]).filter(c=>c.id!==dis.dataset.sigDismiss);boardDraw()}catch(err){alert(err.message)}}
+});
 $('kanban')?.addEventListener('pointerdown',e=>{
   if(e.button!=null&&e.button!==0)return;
-  if(e.target.closest('button,select,label,a,input,textarea,.move-to,.card-actions'))return;
+  if(e.target.closest('button,select,label,a,input,textarea,.move-to,.card-actions,.sig-actions'))return;
   const card=e.target.closest('[data-card]');if(!card||card.classList.contains('busy'))return;
   ptrDrag={id:card.dataset.card,el:card,x:e.clientX,y:e.clientY,moved:0,active:false,pointerId:e.pointerId};
   try{card.setPointerCapture(e.pointerId)}catch{}
@@ -468,7 +489,7 @@ async function cloud(){
   for(const c of['runs','lessons'])DB.collection(c).onSnapshot(s=>{got[c]=s.docs.map(d=>({...d.data(),id:d.id}));say('Live · last change at '+new Date().toLocaleTimeString('en'));show()},fail);
   setInterval(()=>document.hidden||show(),5000);
 }
-const BUILD='51903485',typing=()=>!!($('why')?.value||$('ideaInput')?.value||$('specText')?.value||$('specName')?.value);
+const BUILD='c2547511',typing=()=>!!($('why')?.value||$('ideaInput')?.value||$('specText')?.value||$('specName')?.value);
 async function load(){
   try{const r=await fetch('/api/state',{headers:{'X-Token':token}});if(r.status===403)throw new Error('No access. Open the cockpit with the cockpit.py command.');if(!r.ok)throw new Error('The cockpit returned an error.');
     S=await r.json();if(S.build!==BUILD&&!typing()&&!ptrDrag){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw();if(!CLOUD)setView(VIEW)}

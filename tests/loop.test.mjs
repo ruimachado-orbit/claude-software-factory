@@ -23,6 +23,10 @@ const run = async (job, { outputVerdicts = ['pass'], contentVerdicts = [], check
     labels.push(label)
     prompts[label] = prompt
     if (label.startsWith('spec')) return { requirements, criteria, assumptions: ['The parser lives in src/parser.py'], clock: 0 }
+    if (label === 'check constitution') return {
+      ok: true, status: 'ok', message: 'Constitution check passed.', citations: ['2.4'],
+      missing_citations: [], unknown_citations: [], clock: 0,
+    }
     if (label === 'check assumptions') return check ? {
       checks: [
         { assumption: 'The project uses pytest', status: 'confirmed', evidence: 'pyproject.toml', correction: '' },
@@ -118,6 +122,7 @@ test('tampered acceptance tests stop the loop before more fixes', async () => {
   const agent = async (prompt, { label }) => {
     labels.push(label)
     if (label.startsWith('spec')) return { requirements, criteria, assumptions: [], clock: 0 }
+    if (label === 'check constitution') return { ok: true, status: 'no_constitution', message: 'skipped', citations: [], missing_citations: [], unknown_citations: [], clock: 0 }
     if (label === 'plan') return { specChanges: [], requirements, criteria, approach: 'simple', tasks: [{ title: 'Build', instructions: 'x', covers: ['C1', 'C2'], files: ['a.py'], wave: 1, hard: false }], acceptanceTests: ['t.py'], clock: 0 }
     if (label === 'lock acceptance tests') return { fileHashes: { 't.py': '1' }, missing: [], note: '', clock: 0 }
     if (label.startsWith('verify acceptance lock')) return { ok: false, criteriaHashNow: 'x', mismatches: ['t.py digest changed'], note: 'tampered', clock: 0 }
@@ -163,6 +168,7 @@ test('user token budget stops with a clear budget verdict', async () => {
   rem = 500000
   const agent2 = async (prompt, { label }) => {
     if (label.startsWith('spec')) return { requirements, criteria, assumptions: [], clock: 0 }
+    if (label === 'check constitution') return { ok: true, status: 'no_constitution', message: 'skipped', citations: [], missing_citations: [], unknown_citations: [], clock: 0 }
     if (label === 'plan') return { specChanges: [], requirements, criteria, approach: 's', tasks: [{ title: 'Build', instructions: 'x', covers: ['C1', 'C2'], files: ['a.py'], wave: 1, hard: false }], acceptanceTests: [], clock: 0 }
     if (label === 'lock acceptance tests') return { fileHashes: {}, missing: [], note: '', clock: 0 }
     if (label.startsWith('implement')) return work
@@ -185,6 +191,23 @@ test('clean-checkout path is used for the usage validator', async () => {
   assert.ok(labels.includes('prepare clean checkout · round 1'))
   assert.match(prompts['validate output · round 1'], /CLEAN CHECKOUT/)
   assert.match(prompts['validate output · round 1'], /\/tmp\/clean/)
+})
+
+test('constitution_violation stops before the plan when the check fails', async () => {
+  const labels = []
+  const agent = async (prompt, { label }) => {
+    labels.push(label)
+    if (label.startsWith('spec')) return { requirements, criteria, assumptions: [], clock: 0 }
+    if (label === 'check constitution') return {
+      ok: false, status: 'constitution_violation', message: 'missing citations',
+      citations: [], missing_citations: ['(none cited)'], unknown_citations: [], clock: 0,
+    }
+    throw new Error(`unexpected ${label}`)
+  }
+  const result = await script({ goal: 'g', workdir: '/tmp/w', checkAssumptions: false }, agent, fns => Promise.all(fns.map(f => f())), () => {}, () => {}, { total: 0 })
+  assert.equal(result.status, 'constitution_violation')
+  assert.ok(!labels.includes('plan'))
+  assert.ok(result.constitutionCheck)
 })
 
 test('max_rounds triggers spec-first diagnosis', async () => {

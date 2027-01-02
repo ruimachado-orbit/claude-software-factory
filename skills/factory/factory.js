@@ -2,8 +2,8 @@ export const meta = {
   name: 'factory',
   description: 'Spec, plan, implementation and validation in a loop, until every spec criterion passes',
   phases: [
-    { title: 'Spec', detail: 'Opus writes requirements and acceptance criteria (imports .specify/ when present)', model: 'opus' },
-    { title: 'Plan', detail: 'Opus checks assumptions, challenges the spec, freezes it, locks acceptance tests, and splits the work', model: 'opus' },
+    { title: 'Spec', detail: 'Opus writes requirements and acceptance criteria (imports .specify/ / .factory constitution when present)', model: 'opus' },
+    { title: 'Plan', detail: 'Opus checks assumptions and constitution citations, challenges the spec, freezes it, locks acceptance tests, and splits the work', model: 'opus' },
     { title: 'Implement', detail: 'Sonnet carries out the tasks; locked acceptance tests are read-only', model: 'sonnet' },
     { title: 'Validate', detail: 'Parallel: content review, clean-checkout usage, cross-model review, optional mutation' },
     { title: 'Fix', detail: 'Sonnet fixes, Opus escalates; recurring findings, budget, or a bad spec stop the loop' },
@@ -82,6 +82,7 @@ PROJECT DECISION FILES (read them before assuming anything; if one does not exis
 - ${job.workdir}/specs/empirical-research.md: how an idea is tested before it is built
 ${job.workdir}/specs/memory.md holds facts and traps of this project, not decisions.
 SPEC-KIT (optional): if ${job.workdir}/.specify/ exists (spec.md, plan.md, constitution.md or memory/constitution.md), treat those as the project's starting spec, plan and standing principles. There is no required installer: only read the files when they are present.${job.specify ? '\nSPEC-KIT CONTENT ALREADY READ BY THE MAIN AGENT\n' + job.specify + '\n' : ''}
+CONSTITUTION: if ${job.workdir}/.factory/constitution.md exists (or was imported from .specify/), it is human-owned standing law. Cite articles (e.g. Article 2.1) in every spec. The factory never edits the constitution file.${job.constitution ? '\nCONSTITUTION SUMMARY\n' + job.constitution + '\n' : ''}
 ${job.decisions ? '\nDECISIONS ALREADY READ BY THE MAIN AGENT\n' + job.decisions + '\n' : ''}
 LANGUAGE OF THE DELIVERABLE
 ${job.language || 'the language of the goal'}
@@ -98,6 +99,7 @@ Before opening files, run \`python3 "${job.codegraph}" "${job.workdir}" overview
 RULES
 - Nobody can answer questions. Take the most sensible reading and report it as an assumption.
 - Work only inside the working directory, using a system temp directory for scratch files.
+- Respect the project constitution; cite articles; never amend .factory/constitution.md.
 - Do not commit, push, deploy, publish, send messages or delete anything you did not create, unless the goal explicitly asks for it.
 - Never invent facts, figures, sources or results. State what you could not establish.`
 
@@ -324,6 +326,7 @@ ${BRIEF}`,
   { label: 'spec (approved)', phase: 'Spec', model: 'sonnet', schema: SPEC_OUT })
   : await agent(`You write the specification for this job. ${job.feedback && job.feedback.length ? 'A spec already exists at the path below. Amend it to cover the feedback and record each change under Changelog; keep existing ids stable.' : 'If a spec already exists at the path below, treat it as the user\'s decision: complete it, do not replace it.'} Inspect the working directory first. The spec is the only file you write.
 If ${job.workdir}/.specify/ exists, read its spec.md, plan.md and constitution (constitution.md or memory/constitution.md) first: use them as the starting point and standing project principles (fold the constitution into design constraints). Do not require any spec-kit tooling—only the files.
+If ${job.workdir}/.factory/constitution.md exists, read it and cite the articles the spec respects (e.g. Article 2.1) under Assumptions or Requirements. Never edit the constitution file.
 
 ${BRIEF}
 
@@ -342,7 +345,7 @@ Write ${SPEC} in ${job.language ? `the language described as "${job.language}"` 
    - output: does the final artifact work as delivered. Judged by running, building, rendering or opening it.
    Include at least one of each kind.
 5. Out of scope.
-6. Assumptions.
+6. Assumptions (include constitution article citations when a constitution exists).
 7. Changelog.
 
 Do not add requirements nobody asked for. Return the same requirements and criteria you wrote in the file.`,
@@ -353,6 +356,50 @@ tick(spec)
 specAt = latest
 assumptions.push(...spec.assumptions)
 log(`Spec written: ${spec.requirements.length} requirements, ${spec.criteria.length} criteria · ${SPEC}`)
+
+// Machine check: specs must cite constitution articles when a constitution exists.
+{
+  const CONST_CHECK = obj({
+    ok: { type: 'boolean' },
+    status: str,
+    message: str,
+    citations: strs,
+    missing_citations: strs,
+    unknown_citations: strs,
+    clock,
+  })
+  const checker = await agent(`Check the written spec against the project constitution using the local helper (stdlib only).
+
+Working directory: ${job.workdir}
+Spec path: ${SPEC}
+
+1. Run: python3 "${job.constitutionHelper || ''}" check --workdir "${job.workdir}" --text "${SPEC}"
+   If constitutionHelper is empty, look for constitution.py next to factory.js / in the skill directory, or skip with ok=true and status no_constitution when the file is missing.
+2. If the command prints JSON with ok=false or status constitution_violation, return that result (ok=false).
+3. Do not edit the constitution. You may only report.
+
+Return the check fields. If no constitution exists, ok=true and status=no_constitution.`,
+    { label: 'check constitution', phase: 'Spec', model: 'sonnet', schema: CONST_CHECK })
+  if (checker) {
+    track('check constitution', 'Spec', 'sonnet', checker)
+    tick(checker)
+    if (checker.status === 'constitution_violation' || checker.ok === false) {
+      log(`Constitution violation: ${checker.message || 'spec failed the constitution check'}`)
+      return {
+        status: 'constitution_violation',
+        reason: checker.message || 'spec failed the constitution check',
+        constitutionCheck: checker,
+        specPath: SPEC,
+        workdir: job.workdir,
+        agents,
+        history,
+        requirements: spec.requirements,
+        criteria: spec.criteria,
+      }
+    }
+    log(`Constitution: ${checker.status || 'ok'}${checker.citations?.length ? ` · cited ${checker.citations.join(', ')}` : ''}`)
+  }
+}
 
 // ---------- Plan ----------
 phase('Plan')

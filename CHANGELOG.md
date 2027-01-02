@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.1.0 — 2027-01-02
+
+Controlled improvement signals and a human-owned project constitution. Discovery never starts a run; auto-discovered work always forces `--approve-spec`.
+
+### Signals
+
+- **`/factory signals`** (`signals.py`): per-project `.factory/signals.yaml` configures web sources (trending languages/topics, watched repos, accounts, competitors, keywords) and hard limits (rounds, queries/pages, domain allow/deny, token/$ budget, schedule).
+- **Web source:** collect via local Claude Code web search/fetch (or a pluggable fetcher), dedupe against the board and dismissed fingerprints, judge against the constitution, require evidence links.
+- **Test source:** recurring functional, non-functional, and behavioural checks; failures become signals with log evidence.
+- **Planning board:** new first column **Signals** (`auto-discovered` + `web`/`test` + type). Dismiss (remembered), turn into spec, or promote to To do. Signals never start runs; Development from Signals is refused.
+- **Autonomy levels** 0–3 and `signals_per_week` from the constitution. Level 0 observes only. Types above the level are dropped.
+- **Scheduler:** cron/launchd examples in the README; cockpit daemon ticks `cockpit_interval_seconds`. Runs logged under `$FACTORY_HOME/signals/runs` with cost when available.
+
+### Constitution
+
+- **`.factory/constitution.md`:** Markdown with YAML frontmatter (version, autonomy, weekly cap, budgets, allowed sources) and fixed sections with numbered articles.
+- Specs and signals must cite articles; Spec/review report `constitution_violation`. Humans amend; the factory never edits the file. Amendments are versioned in frontmatter.
+- Import from spec-kit (`.specify/…/constitution.md`) when `.factory/` is missing. `/factory constitution init` scaffolds (optional `--draft` from README).
+- This repository ships its own constitution and `skills/factory/templates/constitution.md` plus `.factory/signals.example.yaml`.
+
+### Docs & other
+
+- README modules for signals and constitution, human-in-the-loop path, updated mermaid diagram, scheduling examples.
+- Release notes: `docs/releases/v2.1.0.md`. Cockpit screenshots regenerated with the Signals column.
+- Tests: config validation, autonomy filtering, dedupe, constitution parse/violation, signals never auto-start, loop `constitution_violation`.
+
+### Breaking changes
+
+- None for existing runs. Additive column, APIs, Workflow fields (`constitution`, `constitutionHelper`), and status `constitution_violation`.
+
 ## 2.0.0 — 2027-01-02
 
 Factory 2.0. Suggested by the community on the launch post (six loop improvements), plus the planning board and tablet/Tailscale access built on this branch. Thanks to Alex Liverant for the earlier loop safeguards kept from 1.5.0.

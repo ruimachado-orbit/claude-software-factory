@@ -208,11 +208,29 @@ def main():
     }, indent=1))
 
     idea_id = "idea-20270101-120000-demo"
+    card_signal = "card-20270101-120050-retry"
     card_todo = "card-20270101-120100-receipt"
     card_dev = "card-20270101-120200-invoice"
     card_review = "card-20270101-120300-ledger"
     card_done = "card-20270101-120400-nif"
     board = HOME / "board"
+    write(HOME / "signals" / "runs" / "sigrun-20270101-110000-demo.json", json.dumps({
+        "id": "sigrun-20270101-110000-demo", "workdir": str(PROJECTS["demo-invoice-parser"]),
+        "startedAt": int(started - 3600), "finishedAt": int(started - 3500), "source": "all",
+        "autonomyLevel": 2, "weeklyCap": 12, "tokens": 4200, "cost": 0.08, "mode": "propose",
+        "proposed": [card_signal], "dropped": [{"fingerprint": "abc", "title": "Noise", "reason": "duplicate"}],
+        "candidateCount": 3, "keptCount": 1,
+    }, indent=1))
+    write(board / "cards" / f"{card_signal}.json", json.dumps({
+        "id": card_signal, "title": "Retry on flaky network IO", "column": "signals", "ideaId": None,
+        "specPath": None, "workdir": str(PROJECTS["demo-invoice-parser"]), "goal": "Retry on flaky network IO",
+        "rounds": 4, "approveSpec": True, "stopOnRecurring": True, "runKey": None, "runPid": None,
+        "startingAt": None, "createdAt": int(started - 3400), "updatedAt": int(started - 3400),
+        "tags": ["auto-discovered", "web", "improvement"], "fromSignal": True, "signalSource": "web",
+        "signalType": "improvement", "evidence": ["https://github.com/example/retry-helpers"],
+        "summary": "Trending retry helper fits the invoice CLI's flaky download path. Article 2.4 Article 1.1",
+        "confidence": 0.78, "constitutionArticles": ["2.4", "1.1"], "fingerprint": "demo-retry-fp",
+    }, indent=1))
     write(board / "ideas" / f"{idea_id}.json", json.dumps({
         "id": idea_id, "title": "Receipt normaliser CLI", "createdAt": int(started), "updatedAt": int(ended),
         "messages": [

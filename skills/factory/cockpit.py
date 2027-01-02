@@ -12,13 +12,15 @@ It binds to 127.0.0.1 only and needs the token in the address. Set FACTORY_TRUST
 (comma-separated hosts or origins) when opening it through Tailscale Serve or another
 reverse proxy. Besides your delivery verdict, the planning board may write ideas/cards
 under FACTORY_HOME/board and can start a local Claude Code `/factory` run when a card
-moves to Development.
+moves to Development. While the cockpit is running it can tick due `/factory signals`
+schedules for projects that have `.factory/signals.yaml`.
 """
 import glob, hashlib, hmac, http.server, json, os, pathlib, re, secrets, signal, subprocess, sys, threading, time, urllib.request
 from datetime import datetime
 import ontology
 
 import board
+import signals as signals_mod
 
 CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
 HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
@@ -288,6 +290,7 @@ def state():
         evals = [e for f in sorted(glob.glob(str(HOME / "evals" / "*.json"))) if (e := cached(f, whole)) and e.get("graded")]
         loop = hashlib.sha256(PAGE.with_name("factory.js").read_bytes()).hexdigest()[:8]
         planning = board.board_state(out)
+        planning["signalRuns"] = signals_mod.list_signal_runs(15)
         return {"now": now, "pricesAsOf": PRICES_AS_OF, "runs": out, "evals": evals, "loopVersion": loop,
                 "memory": memory(out), "build": build(), "plus": extras(out), "board": planning}
 
@@ -657,6 +660,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(200, json.dumps(board.get_card(m.group(1)), ensure_ascii=False).encode())
             except (KeyError, ValueError):
                 return self.reply(404)
+        if path == "/api/signals/runs":
+            return self.reply(200, json.dumps(signals_mod.list_signal_runs(30), ensure_ascii=False).encode())
         return self.reply(404)
 
     def do_POST(self):
@@ -672,6 +677,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (ValueError, AttributeError):
                 return self.reply(400)
             return self.reply(200, b"{}")
+        if path.startswith("/api/signals/"):
+            if n > 250_000:
+                return self.reply(403)
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("body must be an object")
+                out = signals_post(path, body)
+            except (ValueError, KeyError, RuntimeError) as e:
+                return self.reply(400, json.dumps({"error": str(e)}, ensure_ascii=False).encode())
+            return self.reply(200, json.dumps(out, ensure_ascii=False).encode())
         if not path.startswith("/api/board/") or n > 250_000:
             return self.reply(403)
         try:
@@ -712,6 +728,54 @@ def board_post(path, body):
     raise ValueError("unknown board endpoint")
 
 
+def signals_post(path, body):
+    """Signal dismiss / promote / turn-into-spec / run / schedule tick."""
+    m = re.fullmatch(r"/api/signals/(card-[\w-]+)/dismiss", path)
+    if m:
+        return signals_mod.dismiss_signal(m.group(1), body.get("reason") or "")
+    m = re.fullmatch(r"/api/signals/(card-[\w-]+)/promote", path)
+    if m:
+        return signals_mod.promote_signal_to_todo(m.group(1))
+    m = re.fullmatch(r"/api/signals/(card-[\w-]+)/spec", path)
+    if m:
+        return signals_mod.turn_signal_into_spec(m.group(1), body.get("spec"))
+    if path == "/api/signals/run":
+        workdir = body.get("workdir") or os.getcwd()
+        return signals_mod.run_signals(
+            workdir, source=body.get("source") or "all", dry_run=bool(body.get("dryRun")),
+        )
+    if path == "/api/signals/tick":
+        workdirs = body.get("workdirs") or []
+        if not workdirs:
+            # Default: unique workdirs from signal/todo cards plus cwd.
+            workdirs = sorted({c.get("workdir") for c in board.list_cards() if c.get("workdir")} | {os.getcwd()})
+        return {"results": signals_mod.cockpit_scheduler_tick(workdirs)}
+    raise ValueError("unknown signals endpoint")
+
+
+_SCHEDULER_STARTED = False
+
+
+def start_signals_scheduler():
+    """Background tick while the cockpit process is alive."""
+    global _SCHEDULER_STARTED
+    if _SCHEDULER_STARTED:
+        return
+    _SCHEDULER_STARTED = True
+
+    def loop():
+        while True:
+            time.sleep(60)
+            try:
+                workdirs = sorted({c.get("workdir") for c in board.list_cards() if c.get("workdir")})
+                if workdirs:
+                    signals_mod.cockpit_scheduler_tick(workdirs)
+            except Exception:
+                pass
+
+    threading.Thread(target=loop, name="factory-signals-scheduler", daemon=True).start()
+
+
 def running():
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/ping", timeout=1) as r:
@@ -732,6 +796,7 @@ def main(argv):
         page = page.replace("<style>", '<meta name="claude:search" content="Live factory dashboard shared across machines: production line by project, agents by phase, cost, lead time, memory graph, lessons and runs.">\n<style>', 1)
         return PAGE.with_name("cloud").joinpath("index.html").write_text(page, encoding="utf-8")
     if "--serve" in argv:
+        start_signals_scheduler()
         server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
         pid.write_text(str(os.getpid()))
         return server.serve_forever()
