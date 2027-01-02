@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.3.0 — 2027-01-02
+
+Opt-in **`--ship`** to production, adversarial **breaker** in every validation round, stronger **`--land`** factory gates, and a **factory-guide** operating skill.
+
+### Ship (`--ship`)
+
+- Never ships without the flag. After acceptance (and after `--land` when used): branch + PR via `gh`, wait for CI, merge (squash default; `merge: false` leaves the PR open), run `deploy_cmd` from `.factory/ship.yaml`, then smoke checks.
+- Smoke failure → automatic rollback (`git_revert` + redeploy, or `rollback_cmd`), reopen the board card in Review with evidence, status `shipped_rolled_back`.
+- Missing/invalid config → `ship_blocked` before deploy, listing what is missing. Constitution `ship: allow|forbid|require`. `--ship --dry-run` simulates the pipeline.
+- Cockpit: **Shipping** column (Review → Shipping → Done) and Overview ship log. Helper: `ship.py validate|run|example-config`. Example: `.factory/ship.example.yaml`.
+
+### Breaker
+
+- Every validation round runs an adversarial validator (`breaker.py`) unless `--no-breaker`. Findings without a new failing test/command are discarded; proven ones return as defects and should join the locked acceptance suite after the fix.
+- Harness order matches cross-review (OpenCode → Codex → Gemini → Claude fallback). Proven/discarded lists appear in the Workflow result, cockpit, and delivery report.
+
+### Land gates
+
+- Besides user `--check`, each exact batch commit also runs locked acceptance tests (when present) and `evals.py gate` (configurable; `--no-factory-gates` / `--no-evals-gate`).
+- Documents and tests the case where two commits pass alone but fail together → one returned.
+
+### Docs & guide
+
+- README **Shipping to production** guide; breaker and land-gates sections; mermaid updated; `docs/releases/v2.3.0.md`; cockpit screenshots with Shipping.
+- New skill `skills/factory-guide/SKILL.md` (operate/configure/troubleshoot) + root `AGENTS.md`. CI drift test requires the guide to list every `skills/factory` script.
+
+### Fixes (from 2.2.0 macOS e2e)
+
+- Signals fetcher passes `--allowedTools WebSearch,WebFetch`; denied web tools fail the run with a clear error in run history.
+- Weekly signal cap is per project/workdir (not board-wide).
+- Hop paths for linked repo pages from topic/search seeds are recomputed (no more false hop 0).
+- Built-in YAML parser supports folded/literal blocks (`>`, `>-`, `|`, `|-`, …).
+- Cockpit: card tags wrap instead of truncating; routine actions wrap on narrow viewports; Ideas panel stays collapsed on mobile until tapped; Promote refreshes board state (card + sheet).
+- Token UI shows input / output / cache separately; budgets prefer cost and exclude cache reads from token totals.
+
 ## 2.2.0 — 2027-01-02
 
 Parametrised signal **routines**, real Claude Code token/cost capture, and a compact tablet/phone Planning board.

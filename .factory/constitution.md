@@ -2,6 +2,7 @@
 version: 1
 autonomy_level: 2
 signals_per_week: 12
+ship: allow
 budgets:
   tokens: 300000
   usd: null
@@ -17,6 +18,9 @@ web:
 amendments:
   - version: 1
     summary: Initial constitution for the public Factory skill.
+    by: human
+  - version: 2
+    summary: Allow opt-in --ship; never silent auto-deploy.
     by: human
 ---
 
@@ -41,6 +45,8 @@ The factory never edits this file. Signals and specs must cite articles they res
 2.5 MUST force `--approve-spec` for cards that originated from auto-discovered signals.
 2.6 MUST NOT weaken or silently edit locked acceptance tests after the freeze.
 2.7 MUST stop and hand the decision to the human when a fixed finding comes back, unless they disabled that stop.
+2.8 MUST NOT deploy or open a production ship PR without an explicit `--ship` in the request; silent auto-deploy is forbidden.
+2.9 Constitution frontmatter `ship: forbid` blocks shipping; `ship: require` means accepted work should be shipped when configured; default `ship: allow` is opt-in only.
 
 ## Definition of ready
 

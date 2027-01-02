@@ -52,6 +52,8 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 #view-board[hidden],#view-overview[hidden]{display:none!important}
 .board-layout{display:grid;gap:16px;grid-template-columns:minmax(280px,360px) minmax(0,1fr)}
 .ideas-panel{min-width:0}
+.ideas-panel .ideas-body{display:none}
+.ideas-panel[open] .ideas-body{display:block}
 .ideas-panel summary.ideas-toggle{display:none;list-style:none;cursor:pointer;font-weight:600;padding:10px 0;min-height:44px;align-items:center}
 .ideas-panel summary.ideas-toggle::-webkit-details-marker{display:none}
 .idea-list{max-height:160px;overflow:auto;margin:8px 0 12px}.idea-list button{display:block;width:100%;text-align:left;margin-top:6px}
@@ -59,8 +61,8 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 .chat .bubble{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card)}.chat .bubble.user{border-color:var(--opus)}
 .chat-form{display:flex;gap:8px;margin-top:10px;align-items:stretch}.chat-form textarea{flex:1;min-height:64px}
 .kanban-wrap{overflow-x:auto;overflow-y:visible;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;padding-bottom:8px}
-.kanban{display:grid;gap:12px;grid-template-columns:repeat(5,minmax(260px,1fr));align-items:start;min-width:min(100%,1340px)}
-.tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:0 4px 0 0;color:var(--mute);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.kanban{display:grid;gap:12px;grid-template-columns:repeat(6,minmax(240px,1fr));align-items:start;min-width:min(100%,1560px)}
+.tag{display:inline-block;font-size:11px;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:0;color:var(--mute);white-space:nowrap;flex:0 0 auto;max-width:none;overflow:visible;vertical-align:middle}
 .sig-actions{display:flex;flex-wrap:nowrap;gap:4px;margin-top:8px;align-items:center}
 .sig-actions .sig-btn{flex:1 1 0;min-width:0;min-height:36px;font-size:11px;padding:4px 6px;display:inline-flex;align-items:center;justify-content:center;gap:4px;line-height:1.2}
 .sig-actions .sig-btn .ico{font-size:13px;line-height:1;opacity:.85}
@@ -76,7 +78,7 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 .kcard:active{cursor:grabbing}.kcard .mute{font-size:12px;margin-top:4px}
 .kcard.busy{opacity:.75}.kcard.dragging{opacity:.55;outline:2px solid var(--opus);cursor:grabbing}
 .kcard .kcard-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600;line-height:1.25;margin:0}
-.kcard .kcard-meta{display:flex;flex-wrap:nowrap;gap:4px;align-items:center;margin-top:6px;min-height:18px;overflow:hidden}
+.kcard .kcard-meta{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px;min-height:18px;overflow:visible}
 .kcard .kcard-summary{margin:6px 0 0;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kcard .card-actions{display:none}
 #ghost{position:fixed;z-index:20;pointer-events:none;opacity:.92;width:min(280px,70vw);box-shadow:0 8px 24px #0003;transform:rotate(1.5deg)}
@@ -85,9 +87,11 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 .views button,.tabs button{min-height:44px;padding:10px 14px}
 .routines-panel{margin:0 0 14px;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--page)}
 .routines-panel h3{margin:0 0 6px;font-size:14px}
-.routines-table{width:100%;font-size:12px}.routines-table th,.routines-table td{padding:8px 8px 8px 0;vertical-align:middle}
-.routines-table .r-actions{display:flex;flex-wrap:wrap;gap:6px}
-.routines-table .r-actions button{min-height:36px;padding:6px 10px;font-size:12px}
+.routines-table{width:100%;font-size:12px;table-layout:fixed}.routines-table th,.routines-table td{padding:8px 8px 8px 0;vertical-align:middle;overflow-wrap:anywhere}
+.routines-table th:nth-child(1),.routines-table td:nth-child(1){width:28%}
+.routines-table th:nth-child(5),.routines-table td:nth-child(5){width:42%}
+.routines-table .r-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.routines-table .r-actions button{min-height:36px;padding:6px 10px;font-size:12px;flex:0 1 auto;white-space:nowrap}
 .routines-editor{width:100%;min-height:160px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;margin-top:8px}
 #card-sheet[hidden]{display:none!important}
 #card-sheet{position:fixed;inset:0;z-index:30;display:grid;align-items:end;justify-items:center;background:#0006;padding:12px}
@@ -99,10 +103,17 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
   .board-layout{grid-template-columns:minmax(0,1fr)}
   .ideas-panel{border:1px solid var(--line);border-radius:8px;padding:0 12px;background:var(--page)}
   .ideas-panel summary.ideas-toggle{display:flex;justify-content:space-between}
-  .ideas-panel:not([open]) .ideas-body{display:none}
-  .kanban{grid-template-columns:repeat(5,minmax(260px,280px));width:max-content;min-width:0}
+  .ideas-panel .ideas-body{display:none}
+  .ideas-panel[open] .ideas-body{display:block}
+  .kanban{grid-template-columns:repeat(6,minmax(240px,280px));width:max-content;min-width:0}
 }
-@media(max-width:720px){.chat-form{flex-direction:column}.fl{min-width:0}main{padding:12px 10px 48px}header{align-items:flex-start}.sig-actions .sig-btn .lbl{display:none}.sig-actions .sig-btn{flex:0 0 auto;min-width:40px}}
+@media(max-width:720px){
+  .chat-form{flex-direction:column}.fl{min-width:0}main{padding:12px 10px 48px}header{align-items:flex-start}
+  .sig-actions .sig-btn .lbl{display:none}.sig-actions .sig-btn{flex:0 0 auto;min-width:40px}
+  .routines-table{font-size:11px}
+  .routines-table .r-actions{flex-direction:column;align-items:stretch}
+  .routines-table .r-actions button{width:100%;justify-content:center}
+}
 </style><script>window.hostTheme=document.documentElement.dataset.theme||'';try{const t=localStorage.getItem('factory-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script></head><body><main>
 <header><h1>Factory cockpit</h1><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div class="views" id="views" role="tablist" aria-label="Cockpit views" hidden><button type="button" data-view="overview" aria-pressed="true">Overview</button><button type="button" data-view="board" aria-pressed="false">Planning board</button></div><select id="fP" aria-label="Project" hidden></select><select id="fM" aria-label="Machine" hidden></select><label><input type="checkbox" id="tests"> Include tests</label><label>Theme <select id="theme"><option value="">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select></label><span id="net" role="status">Connecting</span></div></header>
 <div id="view-overview">
@@ -120,7 +131,7 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
 </div>
 <section id="view-board" class="card" hidden>
 <div style="display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:end;margin-bottom:12px">
-  <div><h2>Planning board</h2><p class="mute">Signals (auto-discovered) → To do → Development → Review → Done. Tap a card for full detail. Convert a signal with <b>Promote</b> or <b>Spec</b>. Signals never start runs.</p></div>
+  <div><h2>Planning board</h2><p class="mute">Signals (auto-discovered) → To do → Development → Review → Shipping → Done. Tap a card for full detail. Convert a signal with <b>Promote</b> or <b>Spec</b>. Signals never start runs. Shipping is opt-in via <b>--ship</b>.</p></div>
   <p class="mute" id="boardMeta"></p>
 </div>
 <section class="routines-panel" id="routinesPanel" aria-label="Signal routines">
@@ -179,16 +190,31 @@ form{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}textarea{flex:1 1 280px
   </div>
 </div>
 <div id="tip"></div>
-<style>@media(min-width:1025px){.ideas-panel{border:0;padding:0;background:transparent}.ideas-panel summary.ideas-toggle{display:none!important}.ideas-panel .ideas-body{display:block!important}.desk-ideas-h{display:block}details.ideas-panel{display:block}}@media(max-width:1024px){.desk-ideas-h{display:none}}</style>
+<style>@media(min-width:1025px){.ideas-panel{border:0;padding:0;background:transparent}.ideas-panel summary.ideas-toggle{display:none!important}.ideas-panel .ideas-body,.ideas-panel[open] .ideas-body{display:block!important}.desk-ideas-h{display:block}details.ideas-panel{display:block}}@media(max-width:1024px){.desk-ideas-h{display:none}.ideas-panel:not([open]) .ideas-body{display:none!important}}</style>
 <script>
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 
-const ROLE_ALIAS={Spec:'Spec',Plan:'Plan',Plano:'Plan',Implement:'Implement','Implementação':'Implement',Validate:'Validate','Validação':'Validate',Fix:'Fix','Correção':'Fix',Delivery:'Delivery',Entrega:'Delivery'};
+const ROLE_ALIAS={Spec:'Spec',Plan:'Plan',Plano:'Plan',Implement:'Implement','Implementação':'Implement',Validate:'Validate','Validação':'Validate',Fix:'Fix','Correção':'Fix',Ship:'Ship',Delivery:'Delivery',Entrega:'Delivery'};
 const canonRole=r=>ROLE_ALIAS[r]||r;
 const roleIs=(a,b)=>canonRole(a)===canonRole(b);
-const CLOUD=true,token=location.hash.slice(1),STAGES=['Spec','Plan','Implement','Validate','Fix'];
+const CLOUD=true,token=location.hash.slice(1),STAGES=['Spec','Plan','Implement','Validate','Fix','Ship'];
 const dur=s=>{if(s==null||!isFinite(s))return'–';s=Math.max(0,Math.round(s));return s<60?s+'s':s<3600?`${Math.floor(s/60)}m${String(s%60).padStart(2,'0')}s`:`${Math.floor(s/3600)}h${String(Math.floor(s%3600/60)).padStart(2,'0')}m`};
 const usd=v=>v==null?'–':'$'+v.toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2}),big=n=>n>=1e6?(n/1e6).toLocaleString('en',{maximumFractionDigits:1})+' M':n>=1e3?Math.round(n/1e3)+'k':String(n);
+const fmtUsage=(r,a)=>{
+  const u=(a&&a.usage)||(r&&r.usage)||{};
+  const cost=(a&&a.cost!=null)?a.cost:(r&&r.cost);
+  const parts=[];
+  if(cost!=null&&cost!=='')parts.push(usd(cost));
+  const inp=u.input,out=u.output,cr=u.cache_read;
+  if(inp!=null||out!=null||cr!=null){
+    parts.push(`in ${big(inp||0)} / out ${big(out||0)}`);
+    if(cr)parts.push(`cache ${big(cr)}`);
+  }else{
+    const tok=(a&&a.tokens!=null)?a.tokens:(r&&r.tokens);
+    if(tok)parts.push(`${big(tok)} tokens`);
+  }
+  return parts.join(' · ')||'–';
+};
 const when=t=>t?new Date(t*1000).toLocaleString('en',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–',pct=(a,b)=>b?Math.round(100*a/b)+'%':'–';
 const sum=(x,f)=>x.reduce((a,b)=>a+(f(b)||0),0),med=x=>{x=[...x].sort((a,b)=>a-b);const m=x.length>>1;return x.length?x.length%2?x[m]:(x[m-1]+x[m])/2:null};
 const ST={running:['run','Running'],passed:['good','Approved by the factory'],stopped:['idle','Stopped'],stalled:['bad','No progress'],max_rounds:['bad','Out of rounds'],blocked:['warn','Blocked'],spec_conflict:['warn','Spec conflict'],recurring:['warn','Finding came back'],awaiting_approval:['warn','Awaiting spec approval'],budget:['bad','Out of budget'],criteria_tampered:['bad','Acceptance tests edited'],constitution_violation:['bad','Constitution violation'],failed:['bad','Failed'],partial:['warn','Partial'],error:['bad','Error']};
@@ -218,10 +244,10 @@ function attention(){
 function live(){
   const x=S.runs.filter(r=>r.state==='running'&&r.launches.length&&fits(r));
   $('live').innerHTML=x.map(r=>{const l=lastOf(r),now=l.agents.filter(a=>!a.done);
-    return`<article class="card"><h2>${esc(r.title)}</h2><p class="mute"><span class="i run">Running for ${dur(S.now-r.startedAt)}</span> · round ${Math.max(1,l.rounds)} of ${l.maxRounds} · ${big(r.tokens)} tokens · ${usd(r.cost)}</p>
+    return`<article class="card"><h2>${esc(r.title)}</h2><p class="mute"><span class="i run">Running for ${dur(S.now-r.startedAt)}</span> · round ${Math.max(1,l.rounds)} of ${l.maxRounds} · ${fmtUsage(r)}</p>
     ${now.map(a=>`<div class="item"><div><b>${esc(a.label)}</b><p class="mute">${esc(a.action||(CLOUD?r.machine:'starting'))}</p></div><span class="mute">${esc(a.model||'–')} · ${dur(S.now-a.start)} · ${a.tools} actions · signal ${dur(S.now-a.last)}</span></div>`).join('')||'<p class="mute">Between agents.</p>'}</article>`}).join('')||'';
 }
-const NODES=[...STAGES,'Delivery'],X=i=>(i+.5)/6*100,lanes=new Map();let RP=null;
+const NODES=[...STAGES,'Delivery'],X=i=>(i+.5)/NODES.length*100,lanes=new Map();let RP=null;
 const project=r=>r.workdir.split('/').filter(Boolean).pop()||'no folder';
 function active(r,a,t){return a.start&&a.start<=t&&(a.done||r.state!=='running'?t<a.end:true)}
 function flow(){
@@ -233,7 +259,8 @@ function flow(){
   for(const [k,runs] of list){
     let L=lanes.get(k);
     if(!L){const el=document.createElement('div');el.className='lane';el.innerHTML='<div><div class="name"></div><div class="mute"></div><button class="link mute" hidden>Replay the last run</button></div><div class="track"></div>';L={el,track:el.lastChild,ag:new Map()};
-      L.track.innerHTML=NODES.slice(1).map((_,i)=>i===4?'':`<i class="seg" style="left:${X(i)}%;width:${100/6}%"></i>`).join('')+`<i class="seg" style="left:${X(4)}%;width:${100/6}%"></i><i class="loop" style="left:${X(3)}%;width:${100/6}%"></i>`+NODES.map((_,i)=>`<button class="node" data-stage="${i}" aria-label="View ${_}" title="View ${_}" style="left:${X(i)}%"></button><span class="cap" style="left:${X(i)}%"></span>`).join('');
+      const seg=100/NODES.length;
+      L.track.innerHTML=NODES.slice(1).map((_,i)=>i===4?'':`<i class="seg" style="left:${X(i)}%;width:${seg}%"></i>`).join('')+`<i class="seg" style="left:${X(4)}%;width:${seg}%"></i><i class="loop" style="left:${X(3)}%;width:${seg}%"></i>`+NODES.map((_,i)=>`<button class="node" data-stage="${i}" aria-label="View ${_}" title="View ${_}" style="left:${X(i)}%"></button><span class="cap" style="left:${X(i)}%"></span>`).join('');
       L.segs=[...el.querySelectorAll('.seg')];L.nodes=[...el.querySelectorAll('.node')];L.caps=[...el.querySelectorAll('.cap')];L.loop=el.querySelector('.loop');
       el.querySelector('.link').onclick=()=>replay(L.last);
       L.track.onclick=e=>{const b=e.target.closest('.node,.ag');if(!b)return;const id=b.dataset.agent;id?openStep(L.runs.find(r=>agentsOf(r).some(a=>a.id===id)).key,null,id):openStep(L.last,+b.dataset.stage)};lanes.set(k,L)}
@@ -245,7 +272,7 @@ function flow(){
     sub.textContent=over?`${ST[run.state]?.[1]||run.state} · ${when(run.startedAt)}`:`${act.length} ${act.length===1?'active agent':'active agents'} · for ${dur(t-(RP?RP.t0:run.startedAt))}`+(runs.filter(isLive).length>1?` · ${runs.filter(isLive).length} runs`:'');
     if(CLOUD&&!RP)sub.textContent=`${run.machine} · ${sub.textContent}`;
     btn.hidden=!!RP||!over||!ends.length;
-    NODES.forEach((_,i)=>{const n=busy[i].length;tot[i]+=n;const last=i===5,sel=STEP&&STEP.key===run.key&&STEP.stage===i;
+    NODES.forEach((_,i)=>{const n=busy[i].length;tot[i]+=n;const last=i===NODES.length-1,sel=STEP&&STEP.key===run.key&&STEP.stage===i;
       L.nodes[i].className='node'+(last?(ok?' past':''):n?' now':over&&!ok&&i===reached?' stop':done[i]?' past':'')+(sel?' sel':'');
       const ms=[...new Set(fin.filter(a=>roleIs(a.role,NODES[i])).map(a=>a.model))].map(m=>['opus','sonnet','haiku'].includes(m)?`var(--${m})`:'var(--done)');
       L.nodes[i].style.background=L.nodes[i].classList.contains('past')?(last||!ms.length?'var(--done)':ms.length===1?ms[0]:`linear-gradient(90deg,${ms.map((c,j)=>`${c} ${100*j/ms.length}% ${100*(j+1)/ms.length}%`).join()})`):'';
@@ -261,13 +288,13 @@ function flow(){
   }
   const keys=new Set(list.map(x=>x[0]));for(const [k,L] of lanes)if(!keys.has(k)){L.el.remove();lanes.delete(k)}
   const order=list.map(([k])=>lanes.get(k).el),box=$('lanes');if(order.some((e,i)=>box.children[i]!==e))box.replaceChildren(...order);
-  $('fH').innerHTML=NODES.map((n,i)=>i===5?`<div><b>&nbsp;</b><span>${n}</span></div>`:`<div class="${tot[i]?'on':''}"><b>${tot[i]}</b><span>${n}</span></div>`).join('');
+  $('fH').innerHTML=NODES.map((n,i)=>i===NODES.length-1?`<div><b>&nbsp;</b><span>${n}</span></div>`:`<div class="${tot[i]?'on':''}"><b>${tot[i]}</b><span>${n}</span></div>`).join('');
   const n=tot.reduce((a,b)=>a+b),pr=list.filter(([,x])=>x.some(isLive)).length;
   $('fT').textContent=RP?'Replaying a run':'Production line';$('fS').textContent=RP?`${dur(t-RP.t0)} of ${dur(RP.t1-RP.t0)}`:list.length?`${n} ${n===1?'active agent':'active agents'} in ${pr} ${pr===1?'project':'projects'}`:'Nothing running. Type /factory in Claude Code to start.';
 }
 let STEP=null,stepSig='';
 function openStep(key,stage,agent){
-  if(stage===5){pick=key;const r=S.runs.find(x=>x.key===key);if(r.test)$('tests').checked=true;draw();$('detail').scrollIntoView();return}
+  if(stage===NODES.length-1){pick=key;const r=S.runs.find(x=>x.key===key);if(r.test)$('tests').checked=true;draw();$('detail').scrollIntoView();return}
   const r=S.runs.find(x=>x.key===key),a=agentsOf(r).find(a=>a.id===agent);stage=a?STAGES.indexOf(canonRole(a.role)):stage;
   if(STEP&&STEP.key===key&&STEP.stage===stage&&(!agent||STEP.agent===agent)){STEP=null;$('step').hidden=true;flow();return}
   const xs=agentsOf(r).filter(a=>roleIs(a.role,STAGES[stage]));STEP={key,stage,agent:agent||(xs.find(a=>!a.done)||xs.at(-1))?.id};stepSig='';flow();showStep()}
@@ -295,14 +322,14 @@ async function showStep(){
   const head=`<div style="display:flex;justify-content:space-between;gap:12px"><div><h2>${STAGES[me.stage]}</h2><p class="mute">${esc(r.title)}</p></div><button id="sX" style="align-self:start">Close</button></div>`;
   if(!a){box.innerHTML=head+`<p class="mute gap">No agent has reached this phase yet.</p>`;$('sX').onclick=()=>openStep(me.key,me.stage);return}
   const sig=[a.id,a.done,a.last,xs.length,CLOUD&&!a.done?Math.round(S.now/5):''].join();if(sig===stepSig)return;
-  if(CLOUD){stepSig=sig;const on=!a.done&&r.state==='running';box.innerHTML=head+`<div class="tabs">${xs.map(x=>`<button data-tab="${esc(x.id)}" aria-pressed="${x.id===a.id}">${esc(x.label)}</button>`).join('')}</div><div class="tiles">${[['Status',a.ok===false?'Unsuccessful':a.done?'Done':on?'Working':'Stopped'],['Model',a.model||'–'],['Duration',dur((on?S.now:a.end)-a.start)],['Actions',a.tools],['Tokens',big(a.tokens)],['Cost',usd(a.cost)]].map(([l,v])=>`<div class="tile"><span class="mute">${l}</span><b style="font-size:18px">${esc(v)}</b></div>`).join('')}</div><p class="mute gap">Commands and what the agent wrote stay on machine ${esc(r.machine)}. To see them, type /factory cockpit there.</p>`;
+  if(CLOUD){stepSig=sig;const on=!a.done&&r.state==='running';box.innerHTML=head+`<div class="tabs">${xs.map(x=>`<button data-tab="${esc(x.id)}" aria-pressed="${x.id===a.id}">${esc(x.label)}</button>`).join('')}</div><div class="tiles">${[['Status',a.ok===false?'Unsuccessful':a.done?'Done':on?'Working':'Stopped'],['Model',a.model||'–'],['Duration',dur((on?S.now:a.end)-a.start)],['Actions',a.tools],['Usage',fmtUsage(null,a)],['Cost',usd(a.cost)]].map(([l,v])=>`<div class="tile"><span class="mute">${l}</span><b style="font-size:18px">${esc(v)}</b></div>`).join('')}</div><p class="mute gap">Commands and what the agent wrote stay on machine ${esc(r.machine)}. To see them, type /factory cockpit there.</p>`;
     $('sX').onclick=()=>{STEP=null;box.hidden=true;flow()};box.querySelector('.tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){me.agent=b.dataset.tab;stepSig='';flow();showStep()}};return}
   const q=await fetch(`/api/step/${a.wf}/${a.id}`,{headers:{'X-Token':token}}).catch(()=>null);if(STEP!==me||me.agent!==a.id)return;
   const d=q?.ok?await q.json():null;stepSig=sig;
   const old=$('log'),same=old?.dataset.id===a.id,end=!old||old.scrollTop+old.clientHeight>old.scrollHeight-30,top=old?.scrollTop,open=same?[...old.querySelectorAll('details[open]')].map(e=>e.dataset.i):[];
   const live=!a.done&&r.state==='running';
   box.innerHTML=head+`<div class="tabs">${xs.map(x=>`<button data-tab="${esc(x.id)}" aria-pressed="${x.id===a.id}">${esc(x.label)}</button>`).join('')}</div>
-  <p><span class="i ${a.ok===false?'bad':a.done?'good':live?'run':'idle'}">${a.ok===false?'Unsuccessful':a.done?'Done':live?'Working':'Stopped'}</span> <span class="mute">· ${esc(a.model||'–')} · ${dur((live?S.now:a.end)-a.start)} · ${a.tools} actions · ${big(a.tokens)} tokens · ${usd(a.cost)}</span></p>
+  <p><span class="i ${a.ok===false?'bad':a.done?'good':live?'run':'idle'}">${a.ok===false?'Unsuccessful':a.done?'Done':live?'Working':'Stopped'}</span> <span class="mute">· ${esc(a.model||'–')} · ${dur((live?S.now:a.end)-a.start)} · ${a.tools} actions · ${fmtUsage(null,a)}</span></p>
   <div class="two gap"><div><h3>What it did${live?', live':''}</h3><div id="log" tabindex="0" data-id="${esc(a.id)}">${d?.earlier?`<p class="mute">${d.earlier} earlier actions not shown.</p>`:''}${(d?.log||[]).map((e,i)=>{const t=e.at?new Date(e.at*1000).toLocaleTimeString('en'):'';return e.tool?`<details data-i="${i}" ${open.includes(String(i))?'open':''}><summary><time>${t}</time><span class="i ${e.error?'bad':e.end?'good':'run'}">${esc(e.title)}</span><span class="mute">${e.end?dur(e.end-e.at):''}</span></summary>${e.what?`<pre>${esc(e.what)}</pre>`:''}${e.output?`<pre>${esc(e.output)}</pre>`:''}</details>`:`<p>${esc(e.title)}</p>`}).join('')||`<p class="mute">${d?'No actions yet.':'Could not read this agent log.'}</p>`}</div></div>
   <div><h3>What it produced</h3><div class="out">${d?produced(d,a):''}</div></div></div>`;
   $('sX').onclick=()=>{STEP=null;box.hidden=true;flow()};box.querySelector('.tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){me.agent=b.dataset.tab;stepSig='';flow();showStep()}};
@@ -389,8 +416,8 @@ function detail(){
   const l=lastOf(r),t=agentsOf(r).filter(a=>a.start&&a.end),t0=Math.min(...t.map(a=>a.start)),span=Math.max(1,Math.max(...t.map(a=>a.end))-t0),h=r.human;
   const judge=['passed','partial'].includes(r.state)||h?`<h3 class="gap">Your verdict</h3>${h?`<div class="item"><div>${badge(r)}${h.reason?`<p class="mute">${esc(h.category?h.category+': ':'')}${esc(h.reason)}</p>`:''}</div><button data-v="">Clear</button></div>`:`<form id="f"><select id="cat" aria-label="Problem type"><option value="">If you reject, what failed?</option>${CATS.map(c=>`<option>${c}</option>`).join('')}</select><textarea id="why" placeholder="Why, in one sentence" aria-label="Reason"></textarea><button type="button" data-v="accepted">Accept</button><button type="button" data-v="rejected">Reject</button></form><p class="mute" id="err" role="status"></p>`}`:'';
   const rounds=[...new Set((l?.criteria||[]).flatMap(c=>Object.keys(c.rounds)))].sort(),vm={pass:['good','pass'],fail:['bad','fail'],unverified:['warn','unverified']};
-  $('detail').innerHTML=`<section class="card"><h2>${esc(r.title)}</h2><p class="mute">${badge(r)} · ${when(r.startedAt)} · ${r.launches.length} launch(es) · ${big(r.tokens)} tokens</p><p>${CLOUD?`Machine ${esc(r.machine)}. The spec, criteria and evidence stay there, in the local cockpit.`:`<code>${esc(l?.specPath||r.workdir)}</code>`}</p>${judge}</section>
-  ${t.length?`<section class="card"><h2>Timeline</h2><div class="key"><span><i></i>Opus</span><span><i class="sonnet"></i>Sonnet</span><span><i class="haiku"></i>Haiku</span></div>${t.map(a=>`<div class="row" data-tip="${esc(`${a.label}\n${a.model} · ${dur(a.end-a.start)} · ${big(a.tokens)} tokens · ${usd(a.cost)}\n${a.tools} actions`)}"><span class="i ${a.ok===false?'bad':a.done?'good':r.state==='running'?'run':'idle'}">${esc(a.label)}</span><div class="bar"><i class="${['sonnet','haiku'].includes(a.model)?a.model:''}" style="left:${Math.min(99,100*(a.start-t0)/span)}%;width:${100*(a.end-a.start)/span}%"></i></div><span>${dur(a.end-a.start)}</span></div>`).join('')}</section>`:''}
+  $('detail').innerHTML=`<section class="card"><h2>${esc(r.title)}</h2><p class="mute">${badge(r)} · ${when(r.startedAt)} · ${r.launches.length} launch(es) · ${fmtUsage(r)}</p><p>${CLOUD?`Machine ${esc(r.machine)}. The spec, criteria and evidence stay there, in the local cockpit.`:`<code>${esc(l?.specPath||r.workdir)}</code>`}</p>${judge}</section>
+  ${t.length?`<section class="card"><h2>Timeline</h2><div class="key"><span><i></i>Opus</span><span><i class="sonnet"></i>Sonnet</span><span><i class="haiku"></i>Haiku</span></div>${t.map(a=>`<div class="row" data-tip="${esc(`${a.label}\n${a.model} · ${dur(a.end-a.start)} · ${fmtUsage(null,a)}\n${a.tools} actions`)}"><span class="i ${a.ok===false?'bad':a.done?'good':r.state==='running'?'run':'idle'}">${esc(a.label)}</span><div class="bar"><i class="${['sonnet','haiku'].includes(a.model)?a.model:''}" style="left:${Math.min(99,100*(a.start-t0)/span)}%;width:${100*(a.end-a.start)/span}%"></i></div><span>${dur(a.end-a.start)}</span></div>`).join('')}</section>`:''}
   ${!CLOUD&&l?.criteria.length?`<section class="card"><h2>Spec criteria</h2><div class="scroll"><table><tr><th>Criterion</th>${rounds.map(n=>`<th>Round ${n}</th>`).join('')}<th class="n">Cost</th></tr>${l.criteria.map(c=>{const cc=(l.criterionCosts||[]).find(x=>x.id===c.id);const flag=(l.criterionFlags||[]).filter(f=>f.id===c.id).map(f=>f.flag).join(', ');return`<tr><td><details><summary>${esc(c.id)} · ${esc(c.text)}${flag?` · <span class="mute">${esc(flag)}</span>`:''}</summary><p class="mute">${esc(c.requirement)}: ${esc((l.requirements.find(q=>q.id===c.requirement)||{}).text||'')}</p>${rounds.map(n=>c.rounds[n]?`<p class="mute">Evidence, round ${n}: ${esc(c.rounds[n].e)}</p>`:'').join('')}</details></td>${rounds.map(n=>{const v=vm[c.rounds[n]?.v];return`<td>${v?`<span class="i ${v[0]}">${v[1]}</span>`:'–'}</td>`}).join('')}<td class="n">${cc?.tokens!=null?`${big(cc.tokens)}${cc.estimate?' ≈':''}`:(r.cost&&l.criteria.length)?`${usd(r.cost/l.criteria.length)} ≈`:'–'}</td></tr>`}).join('')}</table></div>${rounds.length?'':'<p class="mute gap">No validation yet.</p>'}${l.specDiagnosis?`<p class="gap mute"><b>Spec-first diagnosis:</b> ${esc(l.specDiagnosis.diagnosis||'')}${l.specDiagnosis.specIsProblem?' (criteria look at fault)':''}</p>`:''}${l.criteriaLock?.files?.length?`<p class="mute">Locked acceptance tests: ${esc(l.criteriaLock.files.join(', '))}</p>`:''}</section>`:''}
   ${!CLOUD&&r.launches.some(x=>x.defects.length||x.specChanges.length||x.recurrences?.length||x.assumptionCheck?.some(c=>c.status!=='confirmed'))?`<section class="card"><h2>What was caught</h2>${r.launches.flatMap(x=>x.recurrences||[]).map(c=>`<div class="item"><div><b class="i warn">Came back after a fix: ${esc(c.fid)}</b><p class="mute">${esc(c.now)}</p></div><span class="mute">round ${c.firstRound} · fixed in ${c.fixedIn} · back in ${c.recurredIn}</span></div>`).join('')}${r.launches.flatMap(x=>(x.assumptionCheck||[]).filter(c=>c.status!=='confirmed')).map(c=>`<div class="item"><div><b class="i ${c.status==='wrong'?'bad':'warn'}">Assumption ${esc(c.status)}</b><p class="mute">${esc(c.assumption)}${c.correction?` · in fact: ${esc(c.correction)}`:''}</p></div></div>`).join('')}${r.launches.flatMap(x=>x.specChanges).map(c=>`<div class="item"><div><b>Spec corrected before implementation</b><p class="mute">${esc(c)}</p></div></div>`).join('')}${r.launches.flatMap(x=>x.defects).map(d=>`<div class="item"><div><b class="i ${d.severity==='minor'?'idle':'bad'}">${esc(d.where)}</b><p class="mute">${esc(d.problem)}</p></div><span class="mute">round ${d.round} · ${esc({criterion:'failed criterion',blocker:'blocker',major:'major',minor:'minor'}[d.severity])}${d.category&&d.category!=='nenhuma'&&d.category!=='none'?' · '+esc(catLabel(d.category)):''}</span></div>`).join('')}</section>`:''}`;
 }
@@ -406,7 +433,8 @@ function plus(){
     ['Decide','#8b5cf6','Three decision files per project: design principles, goals, and how an idea is tested. Read before assuming anything.',CLOUD?'stay in each project':dec.length?`${decOk} of ${dec.length} project${dec.length===1?'':'s'} with all three files`:'no projects yet'],
     ['Reinforce','#257de0','A lesson that wins several times becomes a check: a test, lint rule or type. Mutation testing confirms the tests catch bugs.',CLOUD?'':`${enf} lesson${enf===1?'':'s'} turned into a check${cand?` · ${cand} candidate${cand===1?'':'s'}`:''}${mut.length?` · mutation ${mut[0].mutation.status==='ok'?mut[0].mutation.score+'%':'skipped'}`:''}`],
     ['Separate','#f47230','Whoever builds does not review. On hard tasks, two builders work blind; a reviewer on another model reviews without knowing who wrote the work.',CLOUD?'':`${blind.length} blind choice${blind.length===1?'':'s'} · ${cross.length?`last cross review: ${cross[0].crossModel.fallback?'Claude (no other model)':cross[0].crossModel.harness}`:'no cross review yet'}`],
-    ['Integrate','#e0409a','Only with --land: a single integrator combines changes from several sessions, in batches of up to 3, and returns the one that breaks.',CLOUD?'':land.length?`${queued} queued · ${landed} landed · ${returned} returned`:'lander never used'],
+    ['Integrate','#e0409a','Only with --land: a single integrator combines changes from several sessions, in batches of up to 3, runs factory gates on the exact commit, and returns the one that breaks.',CLOUD?'':land.length?`${queued} queued · ${landed} landed · ${returned} returned`:'lander never used'],
+    ['Ship','#0d9488','Only with --ship: PR, CI, merge, deploy, smoke. Missing config stops before deploy; smoke failure rolls back.',CLOUD?'':(P.ships||[]).length?`last: ${(P.ships[0].status||'')+(P.ships[0].dry_run?' (dry-run)':'')}`:'ship never used'],
     ['Improve','#0aac23','A factory change stays only if it beats the previous version on the same evals, judged blind.',CLOUD?'':lastAb?`last A/B: ${lastAb.keepNew?'kept the new version':'kept the old version'} (${lastAb.reason})`:'no A/B yet'],
   ];
   let h=`<h2>The five factory steps</h2><p class="mute">Decide, reinforce, separate, integrate and improve: the cycle that version 1.4 adds to the spec loop.</p><div class="five">${steps.map(([t,c,d,n],i)=>`<div class="step5" style="--c:${c}"><h3><span class="dot">${i+1}</span>${t}</h3><p class="mute">${d}</p>${n?`<p class="n5">${esc(n)}</p>`:''}</div>`).join('')}</div>`;
@@ -418,6 +446,8 @@ function plus(){
     h+=`<div><h3>3. Blind review</h3>${blind.length?blind.slice(0,6).map(b=>`<div class="item"><div><span class="i ${b.done?'good':'run'}">${esc(b.label)}</span><p class="mute">${esc(b.title)}</p></div></div>`).join(''):'<p class="mute">No hard task has been built blind yet.</p>'}
       <h3 class="gap">Cross-model review</h3>${cross.length?cross.slice(0,5).map(q=>`<div class="item"><div>${esc(q.project)}</div><span>${q.crossModel.fallback?'<span class="pill">Claude (fallback)</span>':`<span class="pill ok">${esc(q.crossModel.harness)}${q.crossModel.model?" · "+esc(q.crossModel.model):""}${q.crossModel.model?" · "+esc(q.crossModel.model):""}${q.crossModel.model?" · "+esc(q.crossModel.model):""}</span>`}${(q.crossModel.failed||[]).length?` · failed ${esc(q.crossModel.failed.join(', '))}`:''}</span></div>`).join(''):'<p class="mute">No cross review recorded yet.</p>'}</div>`;
     h+=`<div><h3>4. Lander queue</h3>${land.length?land.map(l=>`<p class="gap"><b>${esc(l.repo)}</b> <span class="mute">· ${l.landed} landed</span></p>${l.queued.map(x=>`<div class="item"><div><span class="i idle">${esc(x.title)}</span>${x.session?`<p class="mute">session ${esc(x.session)}</p>`:''}</div><span class="mute">queued</span></div>`).join('')}${l.returned.map(x=>`<div class="item"><div><span class="i bad">${esc(x.title)}</span><p class="mute">${esc(x.reason||'')}</p></div><span class="mute">returned</span></div>`).join('')}${l.last?`<p class="mute">Last land: ${esc(l.last.from)} → ${esc(l.last.to)}${l.last.moved?'':' (branch not moved)'}${l.last.pushed?' · pushed':''}</p>`:''}`).join(''):'<p class="mute">Empty. The lander runs only when you ask for --land.</p>'}</div>`;
+    const ships=P.ships||[];
+    h+=`<div><h3 class="gap">5. Ship log</h3>${ships.length?ships.slice(0,5).map(s=>`<div class="item"><div><span class="i ${s.status==='shipped'?'ok':s.status==='shipped_rolled_back'?'bad':'idle'}">${esc(s.status||'')}</span>${s.pr_url?`<p class="mute">${esc(s.pr_url)}</p>`:''}${s.deploy_id?`<p class="mute">deploy ${esc(String(s.deploy_id))}</p>`:''}</div><span class="mute">${s.dry_run?'dry-run':(s.smoke_ok?'smoke ok':'smoke failed')}</span></div>`).join(''):'<p class="mute">No ship runs. Opt in with --ship after acceptance (see Shipping to production in the README).</p>'}</div>`;
     h+=`<div><h3>5. A/B of factory changes</h3>${ab.length?ab.slice(-3).reverse().map(e=>{const o=e.sides?.old||{},n=e.sides?.new||{};const row=(lab,x,win)=>`<div class="abrow"><span>${lab}${win?' ✓':''}</span><div class="bar"><i style="width:${Math.round(100*(x.passRate||0))}%"></i></div><span>${x.passed??'–'}/${x.trials??'–'}</span></div>`;return `<p class="gap mute">${esc(e.batch)} · ${esc(e.reason||'')}</p>${row('old',o,!e.keepNew)}${row('new',n,e.keepNew)}<p><b>${e.keepNew?'The new version won and may stay.':'The old version stays.'}</b></p>`}).join(''):'<p class="mute">No A/B yet. Type /factory evals --ab &lt;old&gt; &lt;new&gt;.</p>'}</div></div>`;
   }
   box.innerHTML=h;
@@ -425,7 +455,7 @@ function plus(){
 function draw(){attention();flow();showStep();live();tiles();stages();defects();evals();plus();graph();table();detail();boardDraw();$('asof').textContent=S.pricesAsOf}
 let DB=null,VIEW='overview',ideaId=null,ideaBusy=false,draftIdeaId=null,ptrDrag=null;
 const COLS=[{id:'signals',label:'Signals'},{id:'todo',label:'To do'},{id:'development',label:'Development'},{id:'review',label:'Review'},{id:'done',label:'Done'}];
-const runBadge=c=>{const st=c.runState,h=c.human;if(c.column==='signals')return`Signal · ${c.signalSource||'auto'} · conf ${Math.round(100*(c.confidence||0))}%`;if(h==='accepted')return'Accepted';if(st==='running'||c.startingAt)return'Starting / running';if(st==='spec_approval'||st==='awaiting_approval')return'Spec awaiting approval';if(st==='constitution_violation')return'Constitution violation';if(st==='recurring')return'Finding recurred';if(st==='passed'||st==='partial')return'Delivery awaiting verdict';if(st)return ST[st]?.[1]||st;if(c.fromSignal||(c.tags||[]).includes('auto-discovered'))return'Ready · approve-spec forced';return c.column==='todo'?'Ready':'';};
+const runBadge=c=>{const st=c.runState,h=c.human;if(c.column==='signals')return`Signal · ${c.signalSource||'auto'} · conf ${Math.round(100*(c.confidence||0))}%`;if(c.column==='shipping'||st==='shipping')return'Shipping…';if(st==='shipped')return'Shipped';if(st==='shipped_rolled_back')return'Shipped · rolled back';if(st==='ship_blocked'||st==='ship_forbidden'||st==='ship_failed')return`Ship ${st.replace(/^ship_/,'')}`;if(h==='accepted')return'Accepted';if(st==='running'||c.startingAt)return'Starting / running';if(st==='spec_approval'||st==='awaiting_approval')return'Spec awaiting approval';if(st==='constitution_violation')return'Constitution violation';if(st==='recurring')return'Finding recurred';if(st==='passed'||st==='partial')return'Delivery awaiting verdict';if(st)return ST[st]?.[1]||st;if(c.fromSignal||(c.tags||[]).includes('auto-discovered'))return'Ready · approve-spec forced';return c.column==='todo'?'Ready':'';};
 function setView(v){if(CLOUD)return;VIEW=v;$('view-overview').hidden=v!=='overview';$('view-board').hidden=v!=='board';
   $('views').querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===v)));
   try{localStorage.setItem('factory-view',v)}catch{}if(v==='board')boardDraw()}
@@ -509,7 +539,11 @@ function routinesDraw(){
     </div></td></tr>`;
   }).join('')||'<tr><td colspan="5" class="mute">No routines yet. Copy signals.example.yaml or save YAML below.</td></tr>';
   const sruns=B.signalRuns||[];
-  if($('signalRuns'))$('signalRuns').textContent=sruns.length?('Recent runs: '+sruns.slice(0,5).map(r=>`${r.routine||'default'} · ${r.proposed||0} proposed · ${r.pagesFetched!=null?r.pagesFetched+' pages · ':''}hop ${r.hopsReached??'–'} · tokens ${r.tokens||0}${r.cost!=null?' · $'+r.cost:''}${r.stopReason?' · stop:'+r.stopReason:''}${r.durationSeconds!=null?' · '+r.durationSeconds+'s':''}`).join(' · ')):'No signal runs logged yet.';
+  if($('signalRuns'))$('signalRuns').textContent=sruns.length?('Recent runs: '+sruns.slice(0,5).map(r=>{
+    const fail=r.ok===false||r.stopReason==='web_tools_denied'?' · FAILED':'';
+    const err=(r.errors&&r.errors[0])?` · ${r.errors[0]}`:'';
+    return `${r.routine||'default'} · ${r.proposed||0} proposed · ${r.pagesFetched!=null?r.pagesFetched+' pages · ':''}hop ${r.hopsReached??'–'} · ${fmtUsage(r)}${r.stopReason?' · stop:'+r.stopReason:''}${r.durationSeconds!=null?' · '+r.durationSeconds+'s':''}${fail}${err}`;
+  }).join(' · ')):'No signal runs logged yet.';
 }
 function boardDraw(){
   if(CLOUD||!S)return;$('views').hidden=false;const B=S.board||{ideas:[],cards:[],columns:[],claude:false,apiKeyFallback:false};
@@ -524,10 +558,11 @@ function boardDraw(){
   $('kanban').innerHTML=cols.map(col=>{const xs=cards.filter(c=>c.column===col.id);
     return`<div class="col" data-col="${esc(col.id)}"><h3>${esc(col.label)} · ${xs.length}</h3>${xs.map(c=>renderCompactCard(c,col,cols)).join('')||`<p class="mute">${col.id==='signals'?'No signals yet.':'Drop a card here.'}</p>`}</div>`}).join('');
   $('ideaSpec').disabled=!ideaId||ideaBusy;
-  // Collapse Ideas by default on narrow screens so the board gets the viewport.
+  // Mobile Ideas stay collapsed unless the user toggled the summary. Desktop
+  // visibility is CSS-only (ideas-body forced visible ≥1025px) — do not set
+  // open=true here (that used to fire toggle and stick the panel open).
   const ip=$('ideasPanel');
-  if(ip&&matchMedia('(max-width:1024px)').matches){if(!ip.dataset.userToggle)ip.open=false}
-  else if(ip)ip.open=true;
+  if(ip&&matchMedia('(max-width:1024px)').matches&&!ip.dataset.userToggle)ip.open=false;
 }
 async function loadIdea(id){ideaId=id;$('ideaErr').textContent='';$('ideaTitle').textContent='Loading…';boardDraw();
   try{const d=await api(`/api/board/ideas/${id}`);$('ideaTitle').textContent=d.title||'Idea';
@@ -548,28 +583,52 @@ $('specConfirm')?.addEventListener('click',async()=>{
 async function signalAction(e){
   const r=e.target.closest('[data-open-run]');if(r){closeCardSheet();setView('overview');pick=r.dataset.openRun;draw();$('detail').scrollIntoView({behavior:'smooth'});return true}
   const promo=e.target.closest('[data-sig-promote]');
-  if(promo){try{const card=await api(`/api/signals/${promo.dataset.sigPromote}/promote`,{});S.board.cards=(S.board.cards||[]).map(c=>c.id===card.id?{...c,...card}:c);closeCardSheet();boardDraw()}catch(err){alert(err.message)}return true}
+  if(promo){
+    e.preventDefault?.();e.stopPropagation?.();
+    const id=promo.dataset.sigPromote;
+    try{
+      $('net').textContent='Promoting…';
+      const card=await api(`/api/signals/${id}/promote`,{});
+      S.board=S.board||{cards:[]};
+      const list=S.board.cards||[];
+      S.board.cards=list.some(c=>c.id===card.id)?list.map(c=>c.id===card.id?{...c,...card}:c):[card,...list];
+      closeCardSheet();
+      try{const st=await api('/api/state');S=st;S.at=Date.now()}catch{}
+      boardDraw();
+      $('net').textContent='Live';
+    }catch(err){alert(err.message);$('net').textContent='Live'}
+    return true;
+  }
   const spec=e.target.closest('[data-sig-spec]');
-  if(spec){try{$('net').textContent='Drafting spec from signal…';const card=await api(`/api/signals/${spec.dataset.sigSpec}/spec`,{});S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id&&c.id!==spec.dataset.sigSpec)];closeCardSheet();boardDraw();$('net').textContent='Live'}catch(err){alert(err.message);$('net').textContent='Live'}return true}
+  if(spec){e.preventDefault?.();e.stopPropagation?.();try{$('net').textContent='Drafting spec from signal…';const card=await api(`/api/signals/${spec.dataset.sigSpec}/spec`,{});S.board=S.board||{cards:[]};S.board.cards=[card,...(S.board.cards||[]).filter(c=>c.id!==card.id&&c.id!==spec.dataset.sigSpec)];closeCardSheet();boardDraw();$('net').textContent='Live'}catch(err){alert(err.message);$('net').textContent='Live'}return true}
   const dis=e.target.closest('[data-sig-dismiss]');
-  if(dis){const reason=prompt('Dismiss reason (remembered to avoid re-suggesting):');if(reason==null||!String(reason).trim())return true;try{await api(`/api/signals/${dis.dataset.sigDismiss}/dismiss`,{reason:String(reason).trim()});S.board.cards=(S.board.cards||[]).filter(c=>c.id!==dis.dataset.sigDismiss);closeCardSheet();boardDraw()}catch(err){alert(err.message)}return true}
+  if(dis){e.preventDefault?.();e.stopPropagation?.();const reason=prompt('Dismiss reason (remembered to avoid re-suggesting):');if(reason==null||!String(reason).trim())return true;try{await api(`/api/signals/${dis.dataset.sigDismiss}/dismiss`,{reason:String(reason).trim()});S.board=S.board||{cards:[]};S.board.cards=(S.board.cards||[]).filter(c=>c.id!==dis.dataset.sigDismiss);closeCardSheet();boardDraw()}catch(err){alert(err.message)}return true}
   return false;
 }
 $('kanban')?.addEventListener('change',e=>{const s=e.target.closest('select[data-move]');if(!s||!s.value)return;const id=s.dataset.move,column=s.value;s.value='';document.querySelectorAll('.sig-more.open').forEach(x=>x.classList.remove('open'));moveCardTo(id,column)});
 let kanbanIgnoreClick=false;
+// Capture phase: .sig-actions uses stopPropagation so bubble never reaches kanban otherwise.
 $('kanban')?.addEventListener('click',async e=>{
   if(kanbanIgnoreClick){kanbanIgnoreClick=false;return}
   const more=e.target.closest('[data-sig-more]');
   if(more){e.stopPropagation();const wrap=more.closest('.sig-more');document.querySelectorAll('.sig-more.open').forEach(x=>{if(x!==wrap)x.classList.remove('open')});wrap.classList.toggle('open');return}
-  if(await signalAction(e))return;
+  if(await signalAction(e)){e.stopPropagation();return}
   if(e.target.closest('button,select,label,a,input,textarea,.sig-actions,.sig-more'))return;
   const card=e.target.closest('[data-card]');if(card)openCardSheet(card.dataset.card);
-});
+}, true);
+// Touch: pointerup can fire without a reliable click after stopPropagation; handle actions directly.
+$('kanban')?.addEventListener('pointerup',async e=>{
+  if(!e.target.closest('[data-sig-promote],[data-sig-spec],[data-sig-dismiss]'))return;
+  if(e.pointerType==='mouse')return;
+  kanbanIgnoreClick=true;
+  e.stopPropagation();
+  await signalAction(e);
+}, true);
 $('card-sheet')?.addEventListener('click',async e=>{
   if(e.target===$('card-sheet')||e.target.closest('#sheetClose')){closeCardSheet();return}
   await signalAction(e);
 });
-$('ideasPanel')?.addEventListener('toggle',()=>{if($('ideasPanel'))$('ideasPanel').dataset.userToggle='1'});
+$('ideasPanel')?.querySelector('summary')?.addEventListener('click',()=>{if($('ideasPanel'))$('ideasPanel').dataset.userToggle='1'});
 $('routinesPanel')?.addEventListener('click',async e=>{
   const run=e.target.closest('[data-routine-run]');
   if(run){try{$('net').textContent='Running routine…';const wd=S.board?.signalsWorkdir||'.';await api(`/api/signals/routines/${encodeURIComponent(run.dataset.routineRun)}/run`,{workdir:wd});const st=await api('/api/state');S=st;S.at=Date.now();boardDraw();$('net').textContent='Live'}catch(err){alert(err.message);$('net').textContent='Live'}return}
@@ -650,7 +709,7 @@ async function cloud(){
   for(const c of['runs','lessons'])DB.collection(c).onSnapshot(s=>{got[c]=s.docs.map(d=>({...d.data(),id:d.id}));say('Live · last change at '+new Date().toLocaleTimeString('en'));show()},fail);
   setInterval(()=>document.hidden||show(),5000);
 }
-const BUILD='b6d132da',typing=()=>!!($('why')?.value||$('ideaInput')?.value||$('specText')?.value||$('specName')?.value||$('routinesYaml')?.value);
+const BUILD='a7b2bcc9',typing=()=>!!($('why')?.value||$('ideaInput')?.value||$('specText')?.value||$('specName')?.value||$('routinesYaml')?.value);
 async function load(){
   try{const r=await fetch('/api/state',{headers:{'X-Token':token}});if(r.status===403)throw new Error('No access. Open the cockpit with the cockpit.py command.');if(!r.ok)throw new Error('The cockpit returned an error.');
     S=await r.json();if(S.build!==BUILD&&!typing()&&!ptrDrag){location.reload();return}S.at=Date.now();$('net').textContent='Updated at '+new Date().toLocaleTimeString('en');draw();if(!CLOUD)setView(VIEW)}

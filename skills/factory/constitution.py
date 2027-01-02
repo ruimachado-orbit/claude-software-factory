@@ -90,8 +90,62 @@ def _split_flow(inner):
     return [p for p in parts if p != ""]
 
 
+_BLOCK_SCALAR_RE = re.compile(r"^[>|][+-]?$")
+
+
+def _is_block_scalar_indicator(rest):
+    return bool(_BLOCK_SCALAR_RE.match((rest or "").strip()))
+
+
+def _read_block_scalar(lines, start_i, parent_indent, folded=False):
+    """Read a literal (|) or folded (>) block. Returns (value, next_index)."""
+    i = start_i
+    content_indent = None
+    body = []
+    while i < len(lines):
+        raw = lines[i]
+        if not raw.strip():
+            if content_indent is None:
+                i += 1
+                continue
+            body.append("")
+            i += 1
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent <= parent_indent:
+            break
+        if content_indent is None:
+            content_indent = indent
+        if indent < content_indent:
+            break
+        body.append(raw[content_indent:])
+        i += 1
+    while body and body[-1] == "":
+        body.pop()
+    if not folded:
+        return "\n".join(body), i
+    parts, para = [], []
+    for line in body + [""]:
+        if line == "":
+            if para:
+                parts.append(" ".join(para))
+                para = []
+            elif parts:
+                parts.append("")
+        else:
+            para.append(line)
+    while parts and parts[-1] == "":
+        parts.pop()
+    return "\n".join(parts), i
+
+
 def parse_simple_yaml(text):
-    """Parse a small YAML subset: maps, lists, scalars. Enough for constitution frontmatter and signals config."""
+    """Parse a small YAML subset: maps, lists, scalars, and | / > block scalars.
+
+    Enough for constitution frontmatter and signals/ship config. Supports
+    ``|``, ``|-``, ``|+``, ``>``, ``>-``, ``>+``. A bare indicator with no
+    indented body becomes an empty string (not the literal ``>-``).
+    """
     lines = text.replace("\t", "  ").splitlines()
     root = {}
     # stack entries: (indent, container, list_item_map_or_None)
@@ -121,11 +175,16 @@ def parse_simple_yaml(text):
                 key, _, rest = item_raw.partition(":")
                 key = key.strip()
                 rest = rest.strip()
-                if rest in ("", "|", ">"):
+                if rest == "":
                     nested = {}
                     obj = {key: nested}
                     container.append(obj)
                     stack.append((indent, nested, None))
+                elif _is_block_scalar_indicator(rest):
+                    value, i = _read_block_scalar(lines, i, indent, folded=rest.startswith(">"))
+                    obj = {key: value}
+                    container.append(obj)
+                    stack.append((indent, obj, obj))
                 else:
                     obj = {key: _parse_scalar(rest)}
                     container.append(obj)
@@ -151,7 +210,7 @@ def parse_simple_yaml(text):
             else:
                 raise ValueError(f"cannot set key {key!r} on a list")
 
-        if rest in ("", "|", ">"):
+        if rest == "":
             j = i
             while j < len(lines) and (not lines[j].strip() or lines[j].lstrip().startswith("#")):
                 j += 1
@@ -163,6 +222,10 @@ def parse_simple_yaml(text):
                     child = []
             target[key] = child
             stack.append((indent, child, None))
+            continue
+        if _is_block_scalar_indicator(rest):
+            value, i = _read_block_scalar(lines, i, indent, folded=rest.startswith(">"))
+            target[key] = value
             continue
         target[key] = _parse_scalar(rest)
     return root

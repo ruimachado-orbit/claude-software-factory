@@ -44,6 +44,7 @@ const run = async (job, { outputVerdicts = ['pass'], contentVerdicts = [], check
     if (label.startsWith('validate output')) return { results: [{ id: 'C1', verdict: outputVerdicts[round - 1] || 'pass', evidence: 'ran it', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
     if (label.startsWith('validate content')) return { results: [{ id: 'C2', verdict: contentVerdicts[round - 1] || 'pass', evidence: 'read it', category: 'none' }], issues: [], criterionFlags: round === 1 ? [{ id: 'C2', flag: 'ambiguous', note: 'clear vs terse' }] : [], clock: 0 }
     if (label.startsWith('cross-validate')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, results: [], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('breaker')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, proven: [], discarded: [{ id: 'B0', reason: 'opinion' }], issues: [], clock: 0 }
     if (label === 'diagnose recurrence') return { specIsProblem: false, cause: 'The empty-input path is handled in two places', options: ['merge the two paths', 'accept'], clock: 0 }
     if (label === 'diagnose spec') return { specIsProblem: true, implicatedCriteria: ['C1'], diagnosis: 'C1 is untestable as written', options: ['clarify C1', 'accept partial'], clock: 0 }
     throw new Error(`unexpected agent ${label}`)
@@ -150,6 +151,7 @@ test('user token budget stops with a clear budget verdict', async () => {
     if (label.startsWith('validate output')) return { results: [{ id: 'C1', verdict: 'fail', evidence: 'x', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
     if (label.startsWith('validate content')) return { results: [{ id: 'C2', verdict: 'fail', evidence: 'x', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
     if (label.startsWith('cross-validate')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, results: [], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('breaker')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, proven: [], discarded: [], issues: [], clock: 0 }
     if (label === 'diagnose spec') return { specIsProblem: false, implicatedCriteria: [], diagnosis: 'out of budget', options: ['raise budget'], clock: 0 }
     throw new Error(`unexpected ${label}`)
   }
@@ -176,6 +178,7 @@ test('user token budget stops with a clear budget verdict', async () => {
     if (label.startsWith('validate output')) return { results: [{ id: 'C1', verdict: 'fail', evidence: 'x', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
     if (label.startsWith('validate content')) return { results: [{ id: 'C2', verdict: 'fail', evidence: 'x', category: 'none' }], issues: [], criterionFlags: [], clock: 0 }
     if (label.startsWith('cross-validate')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, results: [], issues: [], criterionFlags: [], clock: 0 }
+    if (label.startsWith('breaker')) return { harness: 'claude (fallback)', model: 'claude', fallback: true, proven: [], discarded: [], issues: [], clock: 0 }
     if (label.startsWith('fix')) return work
     if (label === 'diagnose spec') return { specIsProblem: false, implicatedCriteria: [], diagnosis: 'budget', options: ['raise --budget'], clock: 0 }
     throw new Error(`unexpected ${label}`)

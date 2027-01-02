@@ -705,19 +705,38 @@ def filter_by_autonomy(candidates, level):
     return kept, dropped
 
 
-def signals_this_week(cards=None):
+def _same_workdir(a, b):
+    if not a or not b:
+        return False
+    try:
+        return str(pathlib.Path(a).resolve()) == str(pathlib.Path(b).resolve())
+    except (OSError, RuntimeError, ValueError):
+        return str(a) == str(b)
+
+
+def signals_this_week(cards=None, workdir=None):
+    """Count auto-discovered signals created in the last 7 days.
+
+    When ``workdir`` is set, only cards for that project/workdir count — the
+    weekly cap is per project, not across the whole board.
+    """
     week_ago = now() - 7 * 86400
     cards = cards if cards is not None else board.list_cards()
     n = 0
     for c in cards:
         tags = c.get("tags") or []
-        if "auto-discovered" in tags and int(c.get("createdAt") or 0) >= week_ago:
-            n += 1
+        if "auto-discovered" not in tags:
+            continue
+        if int(c.get("createdAt") or 0) < week_ago:
+            continue
+        if workdir is not None and not _same_workdir(c.get("workdir"), workdir):
+            continue
+        n += 1
     return n
 
 
-def apply_weekly_cap(candidates, cap, already=None):
-    already = signals_this_week() if already is None else already
+def apply_weekly_cap(candidates, cap, already=None, workdir=None):
+    already = signals_this_week(workdir=workdir) if already is None else already
     room = max(0, int(cap) - int(already))
     if room <= 0:
         return [], [{**c, "dropReason": "weekly_cap"} for c in candidates]
@@ -756,6 +775,32 @@ def url_allowed(url, allowlist, denylist):
     return True
 
 
+_GH_REPO_RE = re.compile(
+    r"^https?://(?:www\.)?github\.com/[^/]+/[^/#?]+/?(?:[?#].*)?$",
+    re.IGNORECASE,
+)
+_GH_SEARCHISH_RE = re.compile(
+    r"github\.com/(?:topics|search|trending)(?:/|$|\?)",
+    re.IGNORECASE,
+)
+_SEARCH_SEED_KINDS = frozenset({"github_trending", "github_topic", "github_top", "keyword"})
+
+
+def is_github_repo_url(url):
+    u = str(url or "").strip()
+    if not u or _GH_SEARCHISH_RE.search(u):
+        return False
+    if "/topics/" in u or "/search" in u or "/trending" in u:
+        return False
+    return bool(_GH_REPO_RE.match(u.split("#")[0].rstrip("/")))
+
+
+def is_seed_result_url(url):
+    """True for topic/search/trending listing pages (hop 0 seeds)."""
+    u = str(url or "").strip()
+    return bool(_GH_SEARCHISH_RE.search(u))
+
+
 def normalize_page(page, default_hop=0, default_path=None):
     if not isinstance(page, dict):
         return None
@@ -778,6 +823,72 @@ def normalize_page(page, default_hop=0, default_path=None):
         "hop": hop,
         "hopPath": path,
     }
+
+
+def _urls_match(a, b):
+    def norm(u):
+        u = str(u or "").strip().rstrip("/")
+        return re.sub(r"^https?://(www\.)?", "", u, flags=re.I).lower()
+    return bool(a and b and norm(a) == norm(b))
+
+
+def recompute_hops(pages, queries=None):
+    """Correct hop / hopPath for pages reached from topic/search seeds.
+
+    Prefer hopPath length when multi-step. Linked github.com/owner/repo pages
+    from topic/trending/top seeds are at least hop 1 (models often claim 0).
+    Keyword seeds may list repos directly as hop 0.
+    """
+    queries = queries or []
+    kinds = {q.get("kind") for q in queries}
+    listing_seeds = bool(kinds & {"github_trending", "github_topic", "github_top"})
+    seed_label = None
+    for q in queries:
+        if q.get("seed"):
+            seed_label = f"seed:{q['seed']}"
+            break
+    if not seed_label and queries:
+        seed_label = f"seed:{(queries[0].get('kind') or 'search')}"
+    out = []
+    for raw in pages or []:
+        p = normalize_page(raw)
+        if not p:
+            continue
+        path = list(p.get("hopPath") or [])
+        url = p["url"]
+        if len(path) >= 2:
+            hop = min(3, len(path) - 1)
+        elif listing_seeds and is_github_repo_url(url) and not is_seed_result_url(url):
+            # Topic/trending/top seeds are listing pages; a repo URL is a link.
+            base = seed_label or (path[0] if path else "seed:search")
+            if path and path[0].startswith("seed:") and not is_github_repo_url(path[0][5:]):
+                base = path[0]
+            path = [base, f"link:{url}"]
+            hop = 1
+        else:
+            hop = min(3, max(0, int(p.get("hop") or 0)))
+            if not path:
+                path = [f"seed:{url}"]
+            # Keyword (or other) seed: if hopPath points at a different URL than
+            # this page, treat as a follow link.
+            if (
+                len(path) == 1
+                and path[0].startswith("seed:")
+                and is_github_repo_url(url)
+                and not _urls_match(path[0][5:], url)
+                and not is_seed_result_url(path[0][5:])
+            ):
+                # seed:keyword:demo vs repo URL → still hop 0 (seed label, not a URL)
+                seed_body = path[0][5:]
+                if "://" in seed_body and is_github_repo_url(seed_body):
+                    path = [seed_label or path[0], f"link:{url}"]
+                    hop = 1
+            if len(path) >= 2:
+                hop = min(3, len(path) - 1)
+        p["hop"] = hop
+        p["hopPath"] = path[:12]
+        out.append(p)
+    return out
 
 
 def enforce_divergence(pages, divergence, allowlist, denylist):
@@ -815,6 +926,7 @@ class BudgetClock:
         self.token_budget = int(token_budget) if token_budget not in (None, "") else None
         self.usd_budget = float(usd_budget) if usd_budget not in (None, "") else None
         self.tokens = 0
+        self.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0, "spend": 0, "total": 0}
         self.cost = 0.0
         self.cost_known = False
         self.stop_reason = None
@@ -826,14 +938,23 @@ class BudgetClock:
         return time.monotonic() >= self.deadline
 
     def budget_exhausted(self):
-        if self.token_budget is not None and self.tokens >= self.token_budget:
-            return "token_budget"
+        # Cost is the primary budget metric when known; tokens are secondary.
         if self.usd_budget is not None and self.cost_known and self.cost >= self.usd_budget:
             return "usd_budget"
+        if self.token_budget is not None and self.tokens >= self.token_budget:
+            return "token_budget"
         return None
 
-    def add_usage(self, tokens=0, cost=None):
+    def add_usage(self, tokens=0, cost=None, breakdown=None):
         self.tokens += int(tokens or 0)
+        if breakdown and isinstance(breakdown, dict):
+            for k in ("input", "output", "cache_read", "cache_creation", "spend", "total"):
+                if k in breakdown:
+                    self.usage.setdefault(k, 0)
+                    try:
+                        self.usage[k] += int(breakdown.get(k) or 0)
+                    except (TypeError, ValueError):
+                        pass
         if cost is not None:
             try:
                 self.cost += float(cost)
@@ -925,6 +1046,55 @@ def comparison_brief(routine, workdir):
     return "\n".join(parts)
 
 
+WEB_ALLOWED_TOOLS = "WebSearch,WebFetch"
+
+# Phrases that mean non-interactive Claude denied or could not use web tools.
+_WEB_TOOL_DENIAL_RE = re.compile(
+    r"(?i)("
+    r"permission.{0,40}den(?:y|ied|ial)"
+    r"|den(?:y|ied|ial).{0,40}permission"
+    r"|tool[s]?\s+(were\s+)?(not\s+)?(allowed|denied|blocked|unavailable|disabled)"
+    r"|\b(websearch|webfetch|web_search|web_fetch|web\s*search|web\s*fetch)\b.{0,80}"
+    r"(den(?:y|ied|ial)|not\s+allowed|blocked|requires?\s+approval|permission)"
+    r"|(den(?:y|ied|ial)|not\s+allowed|blocked).{0,80}"
+    r"\b(websearch|webfetch|web\s*search|web\s*fetch|web\s*tools?)\b"
+    r"|i\s+(can'?t|cannot|am\s+unable\s+to)\s+(use\s+)?(web\s*)?(search|fetch)"
+    r"|no\s+(web\s*)?(search|fetch)\s+tool"
+    r")"
+)
+_WEB_UNAVAILABLE_RE = re.compile(
+    r"(?i)\b(unable|could not|cannot|can'?t)\b.{0,80}\b(search|fetch|browse|access)\b"
+)
+
+
+def detect_web_tool_denial(text, pages, raw_result=None, stderr=None):
+    """Return a clear error when web tools were denied or unused with 0 pages."""
+    blob = "\n".join(x for x in [(text or ""), (stderr or "")] if x)
+    if isinstance(raw_result, dict):
+        # Claude Code JSON sometimes lists permission denials explicitly.
+        for key in ("permission_denials", "denied_tools", "errors"):
+            val = raw_result.get(key)
+            if val:
+                blob += "\n" + json.dumps(val, ensure_ascii=False)
+        for key in ("is_error", "error"):
+            if raw_result.get(key):
+                blob += "\n" + str(raw_result.get(key))
+    if pages:
+        return None
+    if _WEB_TOOL_DENIAL_RE.search(blob):
+        return (
+            "Web tools denied in non-interactive mode. "
+            "Pass --allowedTools WebSearch,WebFetch (read-only). "
+            "Signal run failed with 0 pages."
+        )
+    if _WEB_UNAVAILABLE_RE.search(blob):
+        return (
+            "Web search/fetch produced 0 pages (tools appear unavailable). "
+            "Signal run failed."
+        )
+    return None
+
+
 def default_fetcher(queries, routine, workdir, clock=None):
     """Ask local Claude Code to use web tools within hard limits. Pluggable for tests."""
     allow = routine.get("domain_allowlist") or []
@@ -933,12 +1103,13 @@ def default_fetcher(queries, routine, workdir, clock=None):
     divergence = int(routine.get("divergence") or 0)
     binary = board.find_claude()
     if not binary:
-        return {"pages": [], "error": "Claude Code CLI not found; web source skipped", "tokens": 0, "cost": None}
+        return {"pages": [], "error": "Claude Code CLI not found; web source skipped",
+                "tokens": 0, "cost": None}
     if clock and clock.check():
         return {"pages": [], "error": None, "tokens": 0, "cost": None, "stopped": clock.stop_reason}
     system = (
         "You gather evidence for product improvement signals. "
-        "Use web search/fetch tools only. Stay inside the query list and domain policy. "
+        "Use WebSearch and WebFetch only (read-only). Stay inside the query list and domain policy. "
         "Tag every page with hop (0=seed result, 1=link from seed, 2=related repo/person/product, "
         "3=open exploration) and hopPath (list of seed/link steps). "
         f"Do not exceed divergence={divergence}. "
@@ -958,12 +1129,22 @@ def default_fetcher(queries, routine, workdir, clock=None):
         + "\n\nCollect up to the page limit. Prefer primary sources. No speculation without a URL."
     )
     try:
-        result = board.call_claude_print(prompt, cwd=str(workdir), system=system, timeout=timeout, with_usage=True)
+        result = board.call_claude_print(
+            prompt, cwd=str(workdir), system=system, timeout=timeout,
+            with_usage=True, allowed_tools=WEB_ALLOWED_TOOLS,
+        )
     except RuntimeError as e:
-        return {"pages": [], "error": str(e), "tokens": 0, "cost": None}
+        err = str(e)
+        denial = detect_web_tool_denial(err, [], stderr=err)
+        return {
+            "pages": [], "error": denial or err, "tokens": 0, "cost": None,
+            "failed": bool(denial) or "allowedTools" in err or "permission" in err.lower(),
+        }
     text = result["text"] if isinstance(result, dict) else str(result)
     tokens = int(result.get("tokens") or 0) if isinstance(result, dict) else 0
     cost = result.get("cost") if isinstance(result, dict) else None
+    breakdown = result.get("usage_breakdown") if isinstance(result, dict) else None
+    raw_result = result.get("raw_result") if isinstance(result, dict) else None
     # Also honour tokens claimed inside the model JSON if CLI usage missing.
     pages = _extract_json_pages(text)
     if tokens <= 0:
@@ -982,7 +1163,17 @@ def default_fetcher(queries, routine, workdir, clock=None):
             # Attach originating query seed when model omitted hopPath.
             np["hopPath"] = [f"seed:{np['url']}"]
         filtered.append(np)
-    return {"pages": filtered[:max_pages * 2], "error": None, "tokens": tokens, "cost": cost, "raw": text[:2000]}
+    filtered = recompute_hops(filtered, queries)[: max_pages * 2]
+    denial = detect_web_tool_denial(text, filtered, raw_result=raw_result)
+    if denial:
+        return {
+            "pages": [], "error": denial, "tokens": tokens, "cost": cost,
+            "usage_breakdown": breakdown, "failed": True, "raw": (text or "")[:2000],
+        }
+    return {
+        "pages": filtered, "error": None, "tokens": tokens, "cost": cost,
+        "usage_breakdown": breakdown, "raw": (text or "")[:2000],
+    }
 
 
 def _extract_json_pages(text):
@@ -1444,6 +1635,7 @@ def _run_one_routine(workdir, routine, source="all", dry_run=False, fetcher=None
         "weeklyCap": cap,
         "divergence": int(routine.get("divergence") or 0),
         "tokens": 0,
+        "usage": {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0, "spend": 0, "total": 0},
         "cost": None,
         "pagesFetched": 0,
         "hopsReached": 0,
@@ -1470,6 +1662,7 @@ def _run_one_routine(workdir, routine, source="all", dry_run=False, fetcher=None
     run["mode"] = "observe" if level == 0 else "propose"
     pages_kept = []
     hop_drops = []
+    web_failed = False
 
     if want_web and not clock.check():
         queries = build_web_queries(routine)
@@ -1480,17 +1673,27 @@ def _run_one_routine(workdir, routine, source="all", dry_run=False, fetcher=None
             if clock.check():
                 break
             result = fetch(queries, routine, workdir, clock=clock) if _fetcher_accepts_clock(fetch) else _call_fetcher(fetch, queries, routine, workdir)
-            clock.add_usage(result.get("tokens") or 0, result.get("cost"))
+            clock.add_usage(
+                result.get("tokens") or 0,
+                result.get("cost"),
+                breakdown=result.get("usage_breakdown"),
+            )
             run["tokens"] = clock.tokens
+            run["usage"] = dict(clock.usage)
             run["cost"] = clock.cost if clock.cost_known else result.get("cost")
             if result.get("error"):
                 run["errors"].append(result["error"])
+            if result.get("failed"):
+                web_failed = True
+                run["stopReason"] = run.get("stopReason") or "web_tools_denied"
+                break
             if result.get("stopped"):
                 run["stopReason"] = result["stopped"]
                 break
             pages.extend(result.get("pages") or [])
             if clock.check():
                 break
+        pages = recompute_hops(pages, queries)
         allow = routine.get("domain_allowlist") or []
         deny = routine.get("domain_denylist") or []
         pages_kept, hop_drops = enforce_divergence(pages, routine.get("divergence") or 0, allow, deny)
@@ -1505,22 +1708,29 @@ def _run_one_routine(workdir, routine, source="all", dry_run=False, fetcher=None
             })
         # Always judge pages already fetched (partial results) even after a duration/budget stop.
         # Pass clock=None to the judge when already stopped so the judge is not refused up-front.
-        judge_clock = None if clock.stop_reason else clock
-        judged, usage = judge_web_pages(
-            pages_kept, doc, workdir, routine=routine, judge_fn=judge_fn, clock=judge_clock,
-        )
-        clock.add_usage(usage.get("tokens") or 0, usage.get("cost"))
-        run["tokens"] = clock.tokens
-        if clock.cost_known:
-            run["cost"] = clock.cost
-        elif usage.get("cost") is not None:
-            run["cost"] = usage["cost"]
-        for c in judged:
-            c["routine"] = name
-        candidates.extend(judged)
-        clock.check()  # refresh stop_reason after judge usage
+        # Skip judge when web tools failed — nothing trustworthy to score.
+        if not web_failed:
+            judge_clock = None if clock.stop_reason else clock
+            judged, usage = judge_web_pages(
+                pages_kept, doc, workdir, routine=routine, judge_fn=judge_fn, clock=judge_clock,
+            )
+            clock.add_usage(
+                usage.get("tokens") or 0,
+                usage.get("cost"),
+                breakdown=usage.get("usage_breakdown"),
+            )
+            run["tokens"] = clock.tokens
+            run["usage"] = dict(clock.usage)
+            if clock.cost_known:
+                run["cost"] = clock.cost
+            elif usage.get("cost") is not None:
+                run["cost"] = usage["cost"]
+            for c in judged:
+                c["routine"] = name
+            candidates.extend(judged)
+            clock.check()  # refresh stop_reason after judge usage
 
-    if want_test and not clock.check():
+    if want_test and not clock.check() and not web_failed:
         for c in collect_test_candidates(routine, workdir):
             c["routine"] = name
             candidates.append(c)
@@ -1546,11 +1756,11 @@ def _run_one_routine(workdir, routine, source="all", dry_run=False, fetcher=None
 
     kept, dropped_a = filter_by_autonomy(normalized, level)
     dropped.extend(dropped_a)
-    kept, dropped_c = apply_weekly_cap(kept, cap)
+    kept, dropped_c = apply_weekly_cap(kept, cap, workdir=workdir)
     dropped.extend(dropped_c)
 
     proposed = []
-    if not dry_run and level > 0:
+    if not dry_run and level > 0 and not web_failed:
         for c in kept:
             try:
                 card = propose_signal_card(c, workdir, routine_name=name)
@@ -1561,30 +1771,36 @@ def _run_one_routine(workdir, routine, source="all", dry_run=False, fetcher=None
             except (ValueError, AssertionError) as e:
                 dropped.append({**c, "dropReason": str(e)})
     else:
-        proposed = [c["fingerprint"] for c in kept] if dry_run else []
-        if level == 0:
+        proposed = [c["fingerprint"] for c in kept] if dry_run and not web_failed else []
+        if level == 0 and not web_failed:
             dropped.extend([{**c, "dropReason": "autonomy_level_0_observe_only"} for c in kept])
             kept = []
 
     run["finishedAt"] = now()
     run["durationSeconds"] = max(0, run["finishedAt"] - run["startedAt"])
     run["tokens"] = clock.tokens
+    run["usage"] = dict(clock.usage)
     if clock.cost_known:
         run["cost"] = round(clock.cost, 6)
+    run["ok"] = not web_failed
+    if web_failed:
+        run["errors"] = run["errors"] or [
+            "Web tools denied or unavailable; signal run failed with 0 pages."
+        ]
     run["proposed"] = proposed
     run["dropped"] = [
         {"fingerprint": d.get("fingerprint"), "title": d.get("title"), "reason": d.get("dropReason") or d.get("reason")}
         for d in dropped
     ] + [x for x in run["dropped"] if x.get("reason")]
     run["candidateCount"] = len(candidates)
-    run["keptCount"] = len(kept)
+    run["keptCount"] = len(kept) if not web_failed else 0
     run["pagesFetched"] = run.get("pagesFetched") or len(pages_kept)
     log_path = RUN_LOGS / f"{run['id']}.json"
     write_json(log_path, run)
     if not dry_run:
         remember_routine_run(name, run["id"], run["startedAt"])
     return {
-        "ok": True,
+        "ok": not web_failed,
         "run": run,
         "log": str(log_path),
         "proposed": proposed,
@@ -1593,6 +1809,7 @@ def _run_one_routine(workdir, routine, source="all", dry_run=False, fetcher=None
         "autonomyLevel": level,
         "routine": name,
         "stopReason": run.get("stopReason"),
+        "errors": run.get("errors") or [],
     }
 
 
@@ -1658,10 +1875,13 @@ def list_signal_runs(limit=20, routine=None):
                 for x in (d.get("dropped") or [])[:12]
             ],
             "tokens": d.get("tokens"),
+            "usage": d.get("usage"),
             "cost": d.get("cost"),
             "pagesFetched": d.get("pagesFetched"),
             "hopsReached": d.get("hopsReached"),
             "stopReason": d.get("stopReason"),
+            "ok": d.get("ok", True),
+            "errors": d.get("errors") or [],
             "source": d.get("source"),
             "mode": d.get("mode"),
             "path": str(f),

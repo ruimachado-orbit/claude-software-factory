@@ -1,7 +1,7 @@
 ---
 name: factory
 description: Autonomous spec-driven production loop. Opus writes the spec, plans and reviews, Sonnet implements and validates, and the loop repeats until every acceptance criterion passes, for code, documents, research, data or any other deliverable.
-argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land] | signals [routine] | constitution init"
+argument-hint: "<what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--no-breaker] [--land] [--ship] [--ship --dry-run] | signals [routine] | constitution init"
 disable-model-invocation: true
 ---
 
@@ -98,6 +98,10 @@ Call Workflow with `scriptPath` set to `factory.js` in this skill's directory (`
 | `approveSpec` | `true` with `--approve-spec`, otherwise omit |
 | `stopOnRecurrence` | `false` with `--no-recurrence-stop`, otherwise omit (on by default) |
 | `checkAssumptions` | `false` with `--no-assumption-check`, otherwise omit (on by default) |
+| `breakerHelper` | `${CLAUDE_SKILL_DIR}/breaker.py` (omit only with `--no-breaker`) |
+| `breaker` | `false` with `--no-breaker`, otherwise omit (on by default) |
+| `ship` | `true` only when the request contains `--ship` (never invent this) |
+| `shipDryRun` | `true` with `--ship --dry-run` |
 | `specify` | optional short digest of `.specify/` files when present |
 | `constitution` | optional short digest of `.factory/constitution.md` articles and autonomy level |
 | `constitutionHelper` | `${CLAUDE_SKILL_DIR}/constitution.py` when a constitution is in play |
@@ -160,6 +164,10 @@ Reply in the user's language, briefly: what was produced and where, how it was v
 
 Every validation round includes a blind review by a model that is not Claude. `crossreview.py` tries OpenCode first (`opencode run`, read-only, with a non-Claude model), then Codex, then Gemini. If none answers, a Claude validator reviews instead. The result's `crossModel` records the harness and the model used. Report both in the delivery when you describe how the work was validated. To choose the OpenCode model, set `FACTORY_OPENCODE_MODEL` to `provider/model`; otherwise a free non-Claude model is tried first.
 
+## Breaker (adversarial validator)
+
+Every validation round also runs the **breaker** unless the request contains `--no-breaker`. Its only job is to break the change. Findings without a new FAILING test (or reproducible command that exits non-zero) are discarded as opinions. Proven findings go back to the builder as defects; once the fix passes, add the proving test to the locked acceptance suite. Harness order matches cross-review (OpenCode → Codex → Gemini → Claude fallback). The result's `breaker` array records proven and discarded findings per round; summarise both in the delivery report. See the README breaker section and `breaker.py`.
+
 ## Landing changes (`--land`)
 
 Only when the request contains `--land`, or explicitly asks to land, integrate or merge the changes of several sessions. Otherwise never commit.
@@ -171,8 +179,19 @@ python3 ${CLAUDE_SKILL_DIR}/lander.py add <branch-or-commit> --title "<short tit
 python3 ${CLAUDE_SKILL_DIR}/lander.py land --check "<the project's checks>" --repo "<workdir>"
 ```
 
-It works in a temporary worktree, takes at most 3 changes at a time, runs the checks on the exact resulting commit, and when a batch fails splits it in half until it finds the broken change. The broken change is returned to its session (`returned`) and the rest are landed by fast-forward. It refuses to move a branch that is checked out with uncommitted work. Add `--push` only if the request explicitly asks to push. Report what landed and what was returned, and why.
+It works in a temporary worktree, takes at most 3 changes at a time, and on each exact combined batch commit runs (1) the user `--check`, (2) locked acceptance tests when `criteria-lock.json` is present, and (3) `evals.py gate` (disable with `--no-evals-gate` or all factory gates with `--no-factory-gates`). That catches two changes that pass alone but break together. When a batch fails it splits in half until it finds the broken change. The broken change is returned to its session (`returned`) and the rest are landed by fast-forward. It refuses to move a branch that is checked out with uncommitted work. Add `--push` only if the request explicitly asks to push. Report what landed and what was returned, and why.
+
+## Shipping to production (`--ship`)
+
+Only when the request contains `--ship` (never invent it). After the work is accepted — and after `--land` when that was also requested — run:
+
+```
+python3 ${CLAUDE_SKILL_DIR}/ship.py validate --workdir "<workdir>"
+python3 ${CLAUDE_SKILL_DIR}/ship.py run --workdir "<workdir>" [--dry-run] [--title "..."] [--card <board-card-id>]
+```
+
+Requires `.factory/ship.yaml` (`deploy_cmd`, smoke checks, rollback). Respect constitution `ship: allow|forbid|require`. Missing or invalid config → stop before deploy and report what is missing (`ship_blocked`). Pipeline: branch + PR via `gh`, wait for CI, merge (squash default; `merge: false` leaves the PR open), deploy, smoke; on smoke failure roll back and set `shipped_rolled_back`, reopening the board card in Review with evidence. `--ship --dry-run` simulates without side effects. Record the ship log (PR URL, CI, deploy id, smoke, rollback) and point the user at the cockpit **Shipping** column and Overview ship log. Full guide: README "Shipping to production". Example config: `.factory/ship.example.yaml` or `ship.py example-config`.
 
 ## Limits of the autonomy
 
-Autonomy covers producing and validating the work locally. Committing (except the optional `--land` mode above, and only when asked), pushing, deploying, publishing, sending messages, spending money, or deleting things the factory did not create needs the user to have asked for it in the request. Otherwise leave it ready and say so.
+Autonomy covers producing and validating the work locally. Committing (except optional `--land`, and only when asked), pushing, deploying (except optional `--ship`, and only when asked), publishing, sending messages, spending money, or deleting things the factory did not create needs the user to have asked for it in the request. Otherwise leave it ready and say so. The constitution may forbid or require ship; honour `ship: forbid` / `ship: require`.

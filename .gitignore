@@ -10,5 +10,6 @@ __pycache__/
 .factory/**
 !.factory/constitution.md
 !.factory/signals.example.yaml
+!.factory/ship.example.yaml
 cockpit.token
 cockpit.pid

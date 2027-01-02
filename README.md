@@ -1,6 +1,6 @@
 # Factory
 
-Factory is a Claude Code skill that turns a request into a finished, checked deliverable. You type `/factory` and what you want. The skill writes a spec, plans the work, implements it, reviews it, and repeats until the acceptance criteria pass.
+Factory 2.3.0 is a Claude Code skill that turns a request into a finished, checked deliverable. You type `/factory` and what you want. The skill writes a spec, plans the work, implements it, reviews it, and repeats until the acceptance criteria pass. Optional `--ship` then opens a PR, waits for CI, deploys, and smoke-checks production. Agents that need to install or operate the plugin should read `skills/factory-guide/SKILL.md`.
 
 ## The agent loop
 
@@ -14,10 +14,10 @@ Inside the loop:
 4. **Approve (optional).** With `--approve-spec`, the loop pauses here, before anything is built. You approve or edit the acceptance criteria, and answer the unverifiable assumptions.
 5. **Lock acceptance tests.** Criteria and designated test files are hashed; implementers must not edit them.
 6. **Implement.** Sonnet carries out the tasks. A task marked hard is built twice in separate copies; a reviewer picks one.
-7. **Validate (parallel).** Opus reviews content; Sonnet uses the output from a **clean checkout** of the delivered state; a non-Claude model reviews blindly when available; mutation testing runs when tools are installed. Validators may flag criteria as ambiguous or untestable.
+7. **Validate (parallel).** Opus reviews content; Sonnet uses the output from a **clean checkout** of the delivered state; a non-Claude model reviews blindly when available; the **breaker** tries to prove defects with a failing test or command; mutation testing runs when tools are installed. Validators may flag criteria as ambiguous or untestable. `--no-breaker` skips the breaker.
 8. **Fix or stop.** Defects go back to an implementer while rounds and budget remain. A finding that comes back, an exhausted `--budget`, or tampered locked tests stop the loop. Before handing back, Opus runs a **spec-first diagnosis** when the outcome is not a clean pass.
 
-When the workflow ends, the main agent opens the deliverable, runs the most important check, and gives the final verdict. A `passed` status from the workflow is a claim, not the verdict.
+When the workflow ends, the main agent opens the deliverable, runs the most important check, and gives the final verdict. A `passed` status from the workflow is a claim, not the verdict. After you accept the delivery, `--land` may integrate queued session changes, and `--ship` may then open a PR, wait for CI, deploy, and smoke-check production. Neither land nor ship runs unless you asked.
 
 ```mermaid
 flowchart TD
@@ -49,11 +49,13 @@ flowchart TD
   F --> F1[Content review]
   F --> F2[Clean-checkout usage validator]
   F --> F3[Cross-model review]
-  F --> F4[Mutation testing if available]
+  F --> F4[Breaker: prove defects with a failing test]
+  F --> F5[Mutation testing if available]
   F1 --> G{Every criterion passes?}
   F2 --> G
   F3 --> G
   F4 --> G
+  F5 --> G
   G -->|Yes| I[Main agent verdict]
   G -->|No| R{Stop?}
   R -->|Recurring finding| S[Spec-first diagnosis → hand to you]
@@ -62,6 +64,16 @@ flowchart TD
   R -->|Rounds remain| H[Fix defects]
   H --> F
   R -->|Rounds exhausted| X[Spec-first diagnosis → main agent verdict]
+  I --> ACC{You accept?}
+  ACC -->|No| REV[Review column]
+  ACC -->|Yes| LAND{--land?}
+  LAND -->|Yes| LG[Land with factory gates]
+  LAND -->|No| SH
+  LG --> SH{--ship?}
+  SH -->|No| DN[Done]
+  SH -->|Yes| SHIP[Ship: PR, CI, merge, deploy, smoke]
+  SHIP -->|smoke ok| DN
+  SHIP -->|fail or rollback| REV
 ```
 
 ### Safeguards
@@ -94,7 +106,7 @@ A single agent chat tends to mix planning, building, and judging in one context.
 - A model that is not Claude reviews the result when OpenCode, Codex, or Gemini is available.
 - Graders and the human verdict, not the implementer's claim, decide whether the work is done.
 
-The loop keeps a frozen spec, checks its assumptions against the code, and stops for credentials or decisions only the user can supply, or when a fixed defect comes back. It does not commit, push, deploy, or publish unless the request asks for that.
+The loop keeps a frozen spec, checks its assumptions against the code, and stops for credentials or decisions only the user can supply, or when a fixed defect comes back. It does not commit, push, deploy, or publish unless the request asks for that (`--land`, `--ship`, or explicit wording).
 
 ## How it differs from a plain agent workflow
 
@@ -161,7 +173,7 @@ Restart Claude Code after installing. Then type `/factory` and a request.
 ## Usage
 
 ```
-/factory <what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--land]
+/factory <what to produce> [--rounds N] [--budget N|$N] [--approve-spec] [--no-recurrence-stop] [--no-assumption-check] [--no-breaker] [--land] [--ship] [--dry-run]
 /factory cockpit
 /factory cockpit stop
 /factory signals [<routine>] [--source web|test|all] [--dry-run]
@@ -179,7 +191,10 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 | `--approve-spec` | off | Pause before implementation so you can approve or edit the acceptance criteria |
 | `--no-recurrence-stop` | stop is on | Keep fixing when a fixed finding comes back, instead of stopping and asking you |
 | `--no-assumption-check` | check is on | Skip checking the assumptions against the code before planning |
-| `--land` | off | Integrate queued changes in a temporary worktree |
+| `--no-breaker` | breaker is on | Skip the adversarial breaker in Validate |
+| `--land` | off | Integrate queued changes in a temporary worktree; factory gates run unless disabled |
+| `--ship` | off | After acceptance (and after `--land` when both are set), run the ship pipeline |
+| `--dry-run` | off | With `--ship`, print the planned PR/CI/deploy/smoke steps without pushing, merging, or deploying |
 
 ### Phases
 
@@ -188,15 +203,16 @@ If the request is empty, Factory uses the current conversation, or asks what to 
 3. **Check assumptions.** Opus checks the assumptions about the existing project against the code: confirmed, wrong, or unverifiable. Wrong ones are corrected in the brief.
 4. **Plan.** Opus challenges the spec, freezes it, lists locked acceptance tests, and splits the work. With `--approve-spec`, the run pauses here for your approval.
 5. **Implement.** Sonnet builds the tasks without editing locked acceptance tests. A hard task may be built twice blindly.
-6. **Validate.** In parallel: content review, **clean-checkout** usage validation, cross-model review, optional mutation testing. Ambiguous or untestable criteria are flagged.
+6. **Validate.** In parallel: content review, **clean-checkout** usage validation, cross-model review, **breaker** (unless `--no-breaker`), optional mutation testing. Ambiguous or untestable criteria are flagged. Breaker findings without a failing proof are discarded.
 7. **Fix or stop.** Defects go back while rounds and `--budget` remain. Recurring findings, budget exhaustion, or tampered locks stop the loop; Opus then gives a **spec-first diagnosis** when the status is not a clean pass.
 8. **Deliver.** The main agent opens the result, runs the important check, and gives the verdict. The user accepts or rejects the delivery in the cockpit.
+9. **Land / ship (opt-in).** `--land` integrates queued changes. `--ship` then runs only after acceptance. See [Shipping to production](#shipping-to-production).
 
-`--land` is optional. It queues each session's branch or commit and integrates them in a temporary worktree. It pushes only if the request also asks to push.
+`--land` is optional. It queues each session's branch or commit and integrates them in a temporary worktree. Besides the project's `--check`, factory gates re-run locked acceptance tests (when a `criteria-lock.json` exists) and `evals.py gate` on that same commit. `--no-factory-gates` skips those extras; `--no-evals-gate` keeps locked tests and skips the eval gate; `--gates "CMD"` adds more checks. It pushes only if the request also asks to push.
 
 ### Cockpit
 
-`/factory cockpit` starts a local dashboard and prints its address. The page needs the token in that address. The Overview shows runs, phases, cost, lead time, lessons, evals, and the lander queue. Delivery verdicts are written there. The **Planning board** tab can also write ideas/cards under `$FACTORY_HOME/board` and start a local Claude Code `/factory` run when you move a card to Development.
+`/factory cockpit` starts a local dashboard and prints its address. The page needs the token in that address. The Overview shows runs, phases, cost, lead time, lessons, evals, the lander queue, and recent ship attempts. Delivery verdicts are written there. The **Planning board** tab can also write ideas/cards under `$FACTORY_HOME/board` and start a local Claude Code `/factory` run when you move a card to Development.
 
 Runtime data lives in `~/.claude/factory` (or `$FACTORY_HOME`): run records, a local memory snapshot, verdicts, the planning board, and the cockpit token. The token is created on first start with mode 600. Do not copy it between machines.
 
@@ -323,7 +339,7 @@ Open `/factory cockpit`, then choose **Planning board**.
 
 1. **Ideas.** Chat with the locally installed Claude Code (`claude -p`) to shape a request. Chat history is stored under `$FACTORY_HOME/board/ideas`. If Claude Code is not on `PATH`, set `FACTORY_CLAUDE_BIN`, or optionally set `ANTHROPIC_API_KEY` for ideas and draft specs only (never required for Overview).
 2. **Turn into spec.** On demand, draft a markdown spec in the same shape the Spec phase uses (requirements, acceptance criteria with content/output kinds, assumptions). Edit and confirm; the card lands in **To do**, and the file is written under the card's working directory (`specs/<slug>/spec.md`).
-3. **Kanban.** Columns: **Signals**, **To do**, **Development**, **Review**, **Done**. Drag with pointer/touch (visible drop target) or use **Move to…** on each card. Review maps to factory states that need a person: `--approve-spec` / `awaiting_approval`, constitution violations, recurring-finding escalation, blocked/failed runs, and deliveries waiting for accept/reject.
+3. **Kanban.** Columns: **Signals**, **To do**, **Development**, **Review**, **Shipping**, **Done**. Drag with pointer/touch (visible drop target) or use **Move to…** on each card. Review maps to factory states that need a person: `--approve-spec` / `awaiting_approval`, constitution violations, recurring-finding escalation, blocked/failed runs, deliveries waiting for accept/reject, and ship failures (`ship_failed`, `ship_blocked`, `ship_forbidden`, `shipped_rolled_back`). **Shipping** is the in-flight `--ship` column; a successful smoke check moves the card to Done.
 4. **Development starts a run.** Moving a card to Development launches Claude Code with `/factory … using the existing specification at <specPath>`, plus the card's `--rounds` / `--approve-spec` / stop-on-recurring flags. Spec refines and freezes that file instead of starting from an empty brief. A double-start guard refuses a second launch while one is starting or running. The card links to the run in Overview and follows status automatically. Cards that originated from Signals always pass `--approve-spec`.
 
 Limitations: starting a run needs Claude Code with the Workflow tool and the Factory plugin/skill available; the optional API key path cannot start runs. The board does not stop or steer an in-flight workflow beyond what `/factory` already does. **Signals never start runs.**
@@ -393,7 +409,7 @@ python3 skills/factory/signals.py validate-config --workdir .
 
 Standing, human-owned rules live in `<workdir>/.factory/constitution.md`: YAML frontmatter plus fixed Markdown sections with numbered articles.
 
-Frontmatter (machine fields): `version`, `autonomy_level`, `signals_per_week`, `budgets`, `allowed_sources`, optional `web` limit overlays, `amendments` log. Sections: Mission and non-goals; Inviolable rules (MUST / MUST NOT); Definition of ready; Evolution policy; Technical, data, privacy and security constraints.
+Frontmatter (machine fields): `version`, `autonomy_level`, `signals_per_week`, `budgets`, `allowed_sources`, optional `web` limit overlays, optional `ship: allow|forbid|require` (default `allow`), `amendments` log. Sections: Mission and non-goals; Inviolable rules (MUST / MUST NOT); Definition of ready; Evolution policy; Technical, data, privacy and security constraints. `ship: forbid` blocks `ship.py` even when `--ship` is present. `ship: require` means the project expects a production ship after acceptance; Factory still never deploys without `--ship`.
 
 Every signal and every spec must cite the articles it respects (for example `Article 2.4`). The Spec phase runs `constitution.py check`; failures return status `constitution_violation`. Only humans amend the file (bump `version`, append `amendments`). The factory never edits it. If `.factory/constitution.md` is missing and `.specify/constitution.md` (or `memory/constitution.md`) exists, Factory copies it once into `.factory/`.
 
@@ -414,6 +430,75 @@ Nothing discovered by signals starts a factory run by itself.
 2. You dismiss, promote to **To do**, or turn into a spec (still **To do**, `--approve-spec` on).
 3. You move the card to **Development** when you want a run; the launch always includes `--approve-spec` for signal-originated cards.
 4. The loop may pause at `awaiting_approval` for you to edit criteria, and may stop with `constitution_violation` if citations/rules fail.
+
+### Breaker
+
+Each Validate round includes an adversarial **breaker** (`breaker.py`) unless you pass `--no-breaker`. Its only job is to break the change. A finding counts only when a new failing test or a reproducible command exits non-zero; unproven opinions are discarded. Proven findings go back as defects. After a fix, the proving test can join the locked acceptance suite. Harness order matches cross-model review: OpenCode, Codex, Gemini, then Claude. The breaker is budgeted by rounds and tokens.
+
+### Shipping to production
+
+`--ship` is opt-in. Factory never deploys, pushes a ship branch, or merges a ship PR unless the request includes `--ship` (or you run `ship.py run` yourself). Missing `.factory/ship.yaml` stops **before** deploy.
+
+**Setup**
+
+1. Copy `.factory/ship.example.yaml` to `.factory/ship.yaml` (or print a starter with `python3 skills/factory/ship.py example-config`).
+2. Set `deploy_cmd` to the command that actually ships this repo.
+3. Set at least one smoke check: `smoke.urls` and/or `smoke.command`.
+4. Choose rollback: `git_revert` (revert the merge on the base branch, push, redeploy) or `custom` with `rollback_cmd`.
+5. Validate: `python3 skills/factory/ship.py validate --workdir .`
+6. Dry-run: `/factory <same request> --ship --dry-run` or `python3 skills/factory/ship.py run --workdir . --dry-run`
+
+`deploy_cmd` examples (replace with your real command):
+
+```yaml
+# GitHub Actions
+deploy_cmd: "gh workflow run deploy.yml --ref main && gh run watch --exit-status"
+
+# Vercel
+deploy_cmd: "vercel deploy --prod --yes"
+
+# Netlify
+deploy_cmd: "netlify deploy --prod"
+
+# Docker over SSH
+deploy_cmd: "docker build -t app:prod . && docker save app:prod | ssh deploy@example.com docker load && ssh deploy@example.com ./scripts/restart.sh"
+```
+
+Smoke checks hit the live URLs after deploy (`expect_status`, optional `expect_body_contains`) and/or run `smoke.command`. Any failure triggers rollback.
+
+**What `--ship` does**
+
+After the main agent accepts the delivery (and after `--land` when both flags are set):
+
+1. Create `branch_prefix` + timestamp (default `factory/ship-…`) and push it.
+2. Open a PR against `base_branch` with `gh` (`FACTORY_GH` overrides the binary).
+3. Wait for CI (`ci_timeout`, default 1800s). CI failure aborts; nothing is merged or deployed.
+4. If `merge: true` (default), merge with `merge_method` (`squash`, `merge`, or `rebase`). If `merge: false`, leave the PR open and skip deploy unless `deploy_on_open: true`.
+5. Re-check config, run `deploy_cmd`, then smoke.
+6. Record the attempt under `$FACTORY_HOME/ship/`.
+
+`--ship --dry-run` walks the same plan and prints the commands it would run. It does not push, merge, or deploy.
+
+**Failure behaviour**
+
+| Status | Meaning |
+|---|---|
+| `ship_blocked` | Missing or invalid `.factory/ship.yaml`; stopped before deploy |
+| `ship_forbidden` | Constitution frontmatter `ship: forbid` |
+| `ship_failed` | PR, CI, merge, or deploy failed |
+| `pr_open` | `merge: false`; PR left open, deploy skipped |
+| `shipped_rolled_back` | Deploy or smoke failed; rollback ran |
+| `shipped` | Deploy and smoke succeeded |
+
+A planning-board card in **Shipping** follows an in-flight attempt. Success moves it to **Done**. Rollback or failure returns it to **Review** with the ship evidence. Overview lists recent ship records.
+
+**Combining flags and constitution**
+
+- `--land` then `--ship`: land first (factory gates on the integrated commit), then ship the resulting tree.
+- Breaker stays on during Validate unless `--no-breaker`. Shipping does not replace validation.
+- Constitution `ship: allow` (default): `--ship` is permitted.
+- `ship: forbid`: `ship.py` refuses.
+- `ship: require`: the project expects production ship after acceptance; the human still has to pass `--ship`. There is no silent auto-deploy.
 
 ### Evals
 
@@ -448,9 +533,12 @@ When shared memory is on, `metrics.py export` sends metrics and a generic kind o
 ```
 .claude-plugin/plugin.json
 .claude-plugin/marketplace.json
+AGENTS.md
 .factory/constitution.md
 .factory/signals.example.yaml
+.factory/ship.example.yaml
 skills/factory/SKILL.md
+skills/factory-guide/SKILL.md
 skills/factory/factory.js
 skills/factory/cockpit.py
 skills/factory/cockpit.html
@@ -465,12 +553,15 @@ skills/factory/tests/
 skills/factory/metrics.py
 skills/factory/codegraph.py
 skills/factory/crossreview.py
+skills/factory/breaker.py
 skills/factory/mutate.py
 skills/factory/lander.py
+skills/factory/ship.py
 skills/factory/evals/
 docs/images/
 docs/releases/v2.1.0.md
 docs/releases/v2.2.0.md
+docs/releases/v2.3.0.md
 docs/demo/generate.py
 tests/
 ```

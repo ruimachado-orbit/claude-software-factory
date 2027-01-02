@@ -107,5 +107,37 @@ class ConstitutionInit(unittest.TestCase):
             const.init_constitution(self.tmp, force=False)
 
 
+class YamlBlockScalars(unittest.TestCase):
+    def test_folded_and_literal_blocks(self):
+        text = (
+            "summary: >-\n"
+            "  Cap weekly signals\n"
+            "  across projects.\n"
+            "body: |\n"
+            "  line one\n"
+            "  line two\n"
+            "empty: >-\n"
+            "notes: plain\n"
+        )
+        data = const.parse_simple_yaml(text)
+        self.assertEqual(data["summary"], "Cap weekly signals across projects.")
+        self.assertEqual(data["body"], "line one\nline two")
+        self.assertEqual(data["empty"], "")
+        self.assertEqual(data["notes"], "plain")
+        self.assertNotEqual(data["summary"], ">-")
+        self.assertNotEqual(data["body"], "|")
+
+    def test_block_in_list_item(self):
+        text = (
+            "amendments:\n"
+            "  - version: 2\n"
+            "    summary: >-\n"
+            "      Folded amendment\n"
+            "      text here.\n"
+        )
+        data = const.parse_simple_yaml(text)
+        self.assertEqual(data["amendments"][0]["summary"], "Folded amendment text here.")
+
+
 if __name__ == "__main__":
     unittest.main()

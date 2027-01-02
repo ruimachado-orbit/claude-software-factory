@@ -136,21 +136,34 @@ def parse_agent(path):
                 i = x.get("input") or {}
                 action = str(i.get("description") or i.get("file_path") or x.get("name"))[:140]
     tokens, cost, unpriced = 0, 0.0, False
+    usage = {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0}
     for name, u in seen.values():
         w = u.get("cache_creation") or {}
         w1 = w.get("ephemeral_1h_input_tokens", 0)
         w5 = u.get("cache_creation_input_tokens", 0) - w1
-        n = (u.get("input_tokens", 0), w5, w1, u.get("cache_read_input_tokens", 0), u.get("output_tokens", 0))
+        inp = u.get("input_tokens", 0) or 0
+        out = u.get("output_tokens", 0) or 0
+        cache_read = u.get("cache_read_input_tokens", 0) or 0
+        # Price still uses the full Anthropic vector (incl. cache read).
+        n = (inp, w5, w1, cache_read, out)
         price = next((v for k, v in PRICES.items() if k in name), None)
         if price and "haiku-5-5" in name and sum(n[:4]) > 100_000:
             price = HAIKU_LONG
-        tokens += sum(n)
+        # Display/budget token total excludes cache reads (cost remains primary).
+        tokens += inp + out + max(0, w5) + max(0, w1)
+        usage["input"] += inp
+        usage["output"] += out
+        usage["cache_read"] += cache_read
+        usage["cache_creation"] += max(0, w5) + max(0, w1)
         if price:
             cost += sum(a * b for a, b in zip(n, price)) / 1e6
         elif sum(n):
             unpriced = True
     family = next((k for k in ("opus", "sonnet", "haiku", "fable") if k in model), "")
-    return {"model": family, "tokens": tokens, "cost": cost, "unpriced": unpriced, "tools": tools, "action": action, "last": last}
+    return {
+        "model": family, "tokens": tokens, "cost": cost, "unpriced": unpriced,
+        "usage": usage, "tools": tools, "action": action, "last": last,
+    }
 
 
 def parse_journal(path):
@@ -282,9 +295,18 @@ def state():
             agents = [a for l in ls for a in l["agents"]]
             spec = next((a["end"] for a in agents if a["role"] == "Spec" and a["done"]), None)
             ended = None if st == "running" else rec.get("deliveredAt") or (tail["last"] if tail else None)
+            usage = {"input": 0, "output": 0, "cache_read": 0, "cache_creation": 0}
+            for a in agents:
+                u = a.get("usage") or {}
+                for k in usage:
+                    try:
+                        usage[k] += int(u.get(k) or 0)
+                    except (TypeError, ValueError):
+                        pass
             run.update(launches=ls, state=st, endedAt=ended, human=h if (h := verdicts.get(run["key"]) or {}).get("verdict") else None, version=rec.get("version"),
                        test=run["workdir"].startswith(("/tmp/", "/var/tmp/")), rounds=sum(l["rounds"] for l in ls),
                        tokens=sum(a["tokens"] for a in agents), cost=sum(a["cost"] for a in agents), unpriced=any(a["unpriced"] for a in agents),
+                       usage=usage,
                        leadTime=ended - spec if ended and spec and st == "passed" else None)
             out.append(run)
         out.sort(key=lambda r: -(r["startedAt"] or 0))
@@ -509,8 +531,23 @@ def extras(runs):
             lander.append({"repo": q.get("name", ""), "queued": [x for x in items if x.get("status") == "queued"],
                            "landed": sum(x.get("status") == "landed" for x in items), "returned": [x for x in items if x.get("status") == "returned"],
                            "last": (q.get("history") or [None])[-1]})
+    ships = []
+    for f in sorted(glob.glob(str(HOME / "ship" / "*.json")), key=os.path.getmtime, reverse=True):
+        if os.path.basename(f) == "latest.json":
+            continue
+        s = cached(f, whole)
+        if isinstance(s, dict):
+            smoke = s.get("smoke") or []
+            ships.append({
+                "status": s.get("status"), "pr_url": s.get("pr_url"), "deploy_id": s.get("deploy_id"),
+                "branch": s.get("branch"), "at": s.get("at"), "dry_run": s.get("dry_run"),
+                "smoke_ok": (not smoke) or all(x.get("ok") for x in smoke if isinstance(x, dict)),
+                "rollback": s.get("rollback"),
+            })
+        if len(ships) >= 12:
+            break
     return {"decisions": decisions, "quality": sorted(quality, key=lambda x: -x["at"]), "blind": blind, "ab": ab,
-            "enforced": enforced, "candidates": candidates, "lander": lander}
+            "enforced": enforced, "candidates": candidates, "lander": lander, "ships": ships}
 
 
 def build():

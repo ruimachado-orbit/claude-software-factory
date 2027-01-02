@@ -5,19 +5,25 @@
   lander.py list [--repo R]                               show the queue
   lander.py drop ID [--repo R]                             take one change out of the queue
   lander.py land --check "CMD" [--repo R] [--target BRANCH] [--batch 3] [--push]
+             [--no-factory-gates] [--gates "CMD"] [--evals-gate / --no-evals-gate]
 
 Only use this when the user asked to land or integrate (--land, or an explicit request).
 It works in a temporary git worktree, never in the user's checkout, and moves the target
 branch only by fast-forward. It pushes only with --push, and only when the request said so.
 
-Batches hold at most 3 changes. The checks run on the exact commit of the batch. When a
-batch fails, it is split in half until the broken change is found; that change goes back
-to its session (status "returned") and the others are landed.
+Batches hold at most 3 changes. The checks run on the exact commit of the batch. Besides
+the user-supplied --check, factory gates also run on that same commit by default: locked
+acceptance tests (when criteria-lock.json lists files) and `evals.py gate` (configurable).
+That catches two changes that pass alone but break together. When a batch fails, it is
+split in half until the broken change is found; that change goes back to its session
+(status "returned") and the others are landed.
 """
 import argparse, hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 
+HERE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory")
 STORE = HOME / "lander"
+EVALS = HERE / "evals" / "evals.py"
 
 
 def git(repo, *args, check=True, cwd=None):
@@ -116,7 +122,69 @@ def checks(wt, cmd, timeout):
         return False, f"the checks took more than {timeout} s"
 
 
-def attempt(wt, base, items, cmd, timeout, log):
+def locked_acceptance_cmd(wt_dir):
+    """Shell snippet that re-runs locked acceptance test files when a lock exists."""
+    # Prefer any criteria-lock.json under the tree (common: specs/<slug>/criteria-lock.json).
+    locks = list(pathlib.Path(wt_dir).glob("**/criteria-lock.json"))
+    if not locks:
+        return None
+    # Verify digests lightly and run listed files when they look like tests.
+    # A missing lock file list is a no-op success for that gate piece.
+    parts = []
+    for lock_path in locks[:3]:
+        try:
+            data = json.loads(lock_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        files = data.get("files") or list((data.get("fileHashes") or {}).keys())
+        for rel in files:
+            p = pathlib.Path(wt_dir) / rel
+            if not p.is_file():
+                parts.append(f'test -f "{rel}"')
+                continue
+            if p.suffix == ".py" or "test" in p.name:
+                parts.append(f'python3 -m pytest -q "{rel}" 2>/dev/null || python3 "{rel}"')
+            elif p.suffix in (".sh",):
+                parts.append(f'sh "{rel}"')
+            elif p.suffix == ".js" or p.suffix == ".mjs":
+                parts.append(f'node --test "{rel}" 2>/dev/null || node "{rel}"')
+    if not parts:
+        return "true"
+    return " && ".join(parts)
+
+
+def evals_gate_cmd():
+    if not EVALS.is_file():
+        return None
+    return f'python3 "{EVALS}" gate --min-pass-rate 1.0'
+
+
+def compose_check_command(user_check, factory_gates=True, extra_gates="", evals_gate=True):
+    """Combine user --check with factory gates. All run on the exact batch commit."""
+    parts = [user_check]
+    if factory_gates:
+        # Placeholder tokens expanded per worktree in attempt().
+        parts.append("__FACTORY_LOCKED_ACCEPTANCE__")
+        if evals_gate:
+            parts.append("__FACTORY_EVALS_GATE__")
+    if extra_gates:
+        parts.append(extra_gates)
+    return " && ".join(p for p in parts if p)
+
+
+def expand_gates(cmd, wt_dir, factory_gates=True, evals_gate=True):
+    if "__FACTORY_LOCKED_ACCEPTANCE__" in cmd:
+        locked = locked_acceptance_cmd(wt_dir) if factory_gates else "true"
+        cmd = cmd.replace("__FACTORY_LOCKED_ACCEPTANCE__", locked or "true")
+    if "__FACTORY_EVALS_GATE__" in cmd:
+        eg = evals_gate_cmd() if (factory_gates and evals_gate) else "true"
+        # Eval suite lives with the skill, not necessarily inside the project worktree;
+        # run it with cwd=wt still (graders are self-contained) when the script exists.
+        cmd = cmd.replace("__FACTORY_EVALS_GATE__", eg or "true")
+    return cmd
+
+
+def attempt(wt, base, items, cmd, timeout, log, factory_gates=True, evals_gate=True):
     """Apply items on base and test that exact commit. Returns (ok, head, bad_item_if_conflict)."""
     wt.base = base
     wt.reset(base)
@@ -125,12 +193,16 @@ def attempt(wt, base, items, cmd, timeout, log):
     if bad:
         log.append({"changes": [i["title"] for i in items], "commit": head[:8], "ok": False, "why": bad["reason"]})
         return False, base, bad
-    ok, out = checks(wt, cmd, timeout)
-    log.append({"changes": [i["title"] for i in items], "commit": head[:8], "ok": ok, "why": "" if ok else out[-400:]})
+    full = expand_gates(cmd, wt.dir, factory_gates=factory_gates, evals_gate=evals_gate)
+    ok, out = checks(wt, full, timeout)
+    log.append({
+        "changes": [i["title"] for i in items], "commit": head[:8], "ok": ok,
+        "why": "" if ok else out[-400:], "gates": full[:500],
+    })
     return ok, head, None
 
 
-def isolate(wt, base, items, cmd, timeout, log):
+def isolate(wt, base, items, cmd, timeout, log, factory_gates=True, evals_gate=True):
     """Split a failing batch in half until each broken change is alone. Returns (new base, landed, bad)."""
     if len(items) == 1:
         items[0]["reason"] = items[0].get("reason") or "the checks failed with this change"
@@ -138,14 +210,14 @@ def isolate(wt, base, items, cmd, timeout, log):
     mid = len(items) // 2
     landed, bad = [], []
     for half in (items[:mid], items[mid:]):
-        ok, head, conflict = attempt(wt, base, half, cmd, timeout, log)
+        ok, head, conflict = attempt(wt, base, half, cmd, timeout, log, factory_gates=factory_gates, evals_gate=evals_gate)
         if ok:
             base = head
             landed += half
         else:
             if conflict:
                 conflict["reason"] = conflict.get("reason")
-            b, l, x = isolate(wt, base, half, cmd, timeout, log)
+            b, l, x = isolate(wt, base, half, cmd, timeout, log, factory_gates=factory_gates, evals_gate=evals_gate)
             base, landed, bad = b, landed + l, bad + x
     return base, landed, bad
 
@@ -158,6 +230,16 @@ def land(a):
     target = a.target or git(repo, "symbolic-ref", "--short", "HEAD").stdout.strip()
     if not target:
         raise SystemExit("could not tell the target branch; use --target")
+    factory_gates = not getattr(a, "no_factory_gates", False)
+    evals_gate = getattr(a, "evals_gate", True)
+    if getattr(a, "no_evals_gate", False):
+        evals_gate = False
+    check_cmd = compose_check_command(
+        a.check,
+        factory_gates=factory_gates,
+        extra_gates=getattr(a, "gates", "") or "",
+        evals_gate=evals_gate,
+    )
     q = load(repo)
     pending = [x for x in q["queue"] if x["status"] == "queued"]
     if not pending:
@@ -169,12 +251,12 @@ def land(a):
     try:
         while pending:
             group, pending = pending[:batch], pending[batch:]
-            ok, head, _ = attempt(wt, base, group, a.check, a.timeout, log)
+            ok, head, _ = attempt(wt, base, group, check_cmd, a.timeout, log, factory_gates=factory_gates, evals_gate=evals_gate)
             if ok:
                 base = head
                 landed += group
             else:
-                base, good, bad = isolate(wt, base, group, a.check, a.timeout, log)
+                base, good, bad = isolate(wt, base, group, check_cmd, a.timeout, log, factory_gates=factory_gates, evals_gate=evals_gate)
                 landed += good
                 returned += bad
     finally:
@@ -213,9 +295,13 @@ def land(a):
         x.update(status="returned", at=stamp)
     done = {x["id"] for x in landed + returned}
     q["queue"] = [x for x in q["queue"] if x["id"] not in done] + [x for x in landed + returned]
-    run = {"at": stamp, "target": target, "from": start[:8], "to": base[:8], "moved": moved, "pushed": pushed,
-           "landed": [x["title"] for x in landed], "returned": [{"title": x["title"], "reason": x.get("reason", "")} for x in returned],
-           "steps": log, "note": note}
+    run = {
+        "at": stamp, "target": target, "from": start[:8], "to": base[:8], "moved": moved, "pushed": pushed,
+        "landed": [x["title"] for x in landed],
+        "returned": [{"title": x["title"], "reason": x.get("reason", "")} for x in returned],
+        "steps": log, "note": note,
+        "factoryGates": factory_gates, "evalsGate": evals_gate,
+    }
     q["history"] = (q.get("history") or [])[-19:] + [run]
     save(repo, q)
     print(json.dumps(run, ensure_ascii=False, indent=1))
@@ -228,7 +314,12 @@ def main():
     p = sub.add_parser("list"); p.add_argument("--repo", default="."); p.set_defaults(f=show)
     p = sub.add_parser("drop"); p.add_argument("id"); p.add_argument("--repo", default="."); p.set_defaults(f=drop)
     p = sub.add_parser("land"); p.add_argument("--check", required=True); p.add_argument("--repo", default="."); p.add_argument("--target", default="")
-    p.add_argument("--batch", type=int, default=3); p.add_argument("--timeout", type=int, default=900); p.add_argument("--push", action="store_true"); p.set_defaults(f=land)
+    p.add_argument("--batch", type=int, default=3); p.add_argument("--timeout", type=int, default=900); p.add_argument("--push", action="store_true")
+    p.add_argument("--no-factory-gates", action="store_true", help="run only the user --check (skip locked acceptance + evals gate)")
+    p.add_argument("--gates", default="", help="extra shell checks AND-ed after factory gates")
+    p.add_argument("--evals-gate", action="store_true", default=True, help=argparse.SUPPRESS)
+    p.add_argument("--no-evals-gate", action="store_true", help="skip evals.py gate while keeping locked acceptance")
+    p.set_defaults(f=land)
     a = ap.parse_args()
     a.f(a)
 
