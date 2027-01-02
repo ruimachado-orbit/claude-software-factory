@@ -2,6 +2,8 @@
 
 Factory is a Claude Code skill that turns a request into a finished, checked deliverable. You type `/factory` and what you want. The skill writes a spec, plans the work, implements it, reviews it, and repeats until the acceptance criteria pass.
 
+New here? Read the three-page visual guide [Agent Factory for Beginners (PDF)](Agent-Factory-for-Beginners.pdf).
+
 ## The agent loop
 
 The main agent frames the job: it reads enough of the project to brief agents that cannot see the chat, records assumptions, and starts a run. It then launches `factory.js` through the Workflow tool. That script runs in the background and notifies the main agent when it ends.
