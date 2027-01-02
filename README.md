@@ -1,6 +1,6 @@
 # Factory
 
-Factory 2.3.0 is a Claude Code skill that turns a request into a finished, checked deliverable. You type `/factory` and what you want. The skill writes a spec, plans the work, implements it, reviews it, and repeats until the acceptance criteria pass. Optional `--ship` then opens a PR, waits for CI, deploys, and smoke-checks production. Agents that need to install or operate the plugin should read `skills/factory-guide/SKILL.md`.
+Factory 2.3.1 is a Claude Code skill that turns a request into a finished, checked deliverable. You type `/factory` and what you want. The skill writes a spec, plans the work, implements it, reviews it, and repeats until the acceptance criteria pass. Optional `--ship` then opens a PR, waits for CI, deploys, and smoke-checks production. Agents that need to install or operate the plugin should read `skills/factory-guide/SKILL.md`.
 
 New here? Read the three-page visual guide [Agent Factory for Beginners (PDF)](Agent-Factory-for-Beginners.pdf).
 
@@ -572,6 +572,7 @@ docs/images/
 docs/releases/v2.1.0.md
 docs/releases/v2.2.0.md
 docs/releases/v2.3.0.md
+docs/releases/v2.3.1.md
 docs/demo/generate.py
 tests/
 ```

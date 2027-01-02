@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.3.1 — 2027-01-02
+
+Point-by-point project review, cockpit visual QA, and safe fixes from the 2.3.0 audit.
+
+### Fixes
+
+- YAML parser strips unquoted inline `#` comments so `.factory/ship.example.yaml` validates.
+- `constitution.py` / `signals.py` accept `--workdir` before or after the subcommand.
+- Helpers default `FACTORY_HOME` like the cockpit (`CLAUDE_CONFIG_DIR/factory` when set).
+- `evals.py gate` defaults to suite `all` when no regression tasks exist.
+- Cockpit applies Host allowlist to `GET /` and `GET /ping`; production line sizes for seven nodes (Ship + Delivery); plugin version in chrome; breaker lists in Overview; Shipping column fallback; cloud title/h1 match.
+- Ship: dry-run no longer moves board cards; git/gh use argv lists; `git_revert` runs on `base_branch`.
+- Lander lock paths confined to the worktree.
+- Planning board touch targets ≥44px; phone routines table stacked cards (no “Stat us” wrap / button overlap).
+
+### Docs
+
+- Full review: `docs/reviews/2027-01-02-full-review.md`. Visual QA log: `docs/reviews/cockpit-visual-qa.md`.
+- CONTRIBUTING / PR template use `evals.py gate`. README screenshots refreshed. Demo generator seeds all UI states.
+
 ## 2.3.0 — 2027-01-02
 
 Opt-in **`--ship`** to production, adversarial **breaker** in every validation round, stronger **`--land`** factory gates, and a **factory-guide** operating skill.

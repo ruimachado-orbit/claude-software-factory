@@ -89,6 +89,12 @@ class CockpitHtmlStatic(unittest.TestCase):
         self.assertIn("const fmtUsage=", self.html)
         self.assertIn("cache ${big(cr)}", self.html)
 
+    def test_shipping_column_and_tap_tokens(self):
+        self.assertIn("{id:'shipping',label:'Shipping'}", self.html)
+        self.assertIn("--tap:44px", self.html)
+        self.assertIn("min-height:var(--tap)", self.html)
+        self.assertIn("Factory __VERSION__", self.html)
+
 
 class PromoteBrowserTest(unittest.TestCase):
     """Real browser click on Promote moves the card (Playwright)."""

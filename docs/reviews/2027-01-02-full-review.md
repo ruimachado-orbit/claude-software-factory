@@ -4,7 +4,7 @@
 **Date:** 2027-01-02  
 **Branch:** `cursor/factory-review-cockpit-qa-3794`  
 **Also present at review time:** `a1a6381` (`docs: seed Factory cockpit visual QA states in the demo generator`) on the same branch. Plugin code, helpers, cockpit HTML, and version strings are unchanged from `ddb1f3d`. Board screenshots in `docs/images/` were recaptured after that seed; Overview screenshots were not.  
-**Scope:** research-only review of docs, skills, helpers, cockpit, tests, CI, config examples, and the beginners PDF. No version bump and no code changes in this pass.
+**Scope:** research on 2.3.0 (`ddb1f3d`), then safe fixes and cockpit visual QA shipped as **2.3.1** on this branch. PDF was not edited.
 
 ## Summary
 
