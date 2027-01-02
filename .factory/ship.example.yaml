@@ -25,7 +25,8 @@ smoke:
   # command: "curl -fsS https://example.com/health | grep -q ok"
 
 rollback:
-  strategy: git_revert   # or: custom
+  # or: custom
+  strategy: git_revert
   # rollback_cmd: "./scripts/rollback.sh"
 
 # merge: false leaves the PR open and skips deploy unless deploy_on_open: true

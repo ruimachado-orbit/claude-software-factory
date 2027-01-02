@@ -59,12 +59,16 @@ See README **Shipping to production**.
 | `--budget N` / `--budget $N` | off | Stop with status `budget` |
 | `--approve-spec` | off | Pause before implement |
 | `--no-recurrence-stop` | stop on | Keep going after a finding returns |
-| `--no-assumption-check` | on | Skip assumption check |
+| `--no-assumption-check` | off (check is on) | Skip assumption check |
 | `--no-breaker` | breaker on | Disable adversarial validator |
 | `--land` | off | Queue/integrate via `lander.py` |
 | `--ship` | off | After accept (+ land): PR → CI → merge → deploy → smoke |
 | `--ship --dry-run` | — | Simulate ship; no real deploy |
+| `--no-factory-gates` | gates on | Land without locked tests / evals gate |
+| `--no-evals-gate` | evals gate on | Land with locked tests, skip evals gate |
+| `--gates "CMD"` | unset | Extra land checks |
 | `signals …` / `constitution …` / `cockpit` / `evals` | — | Subcommands; see `SKILL.md` |
+| cockpit `--stop` / `--no-open` | — | Stop the server, or start without opening a browser |
 
 ## Cockpit views and card lifecycle
 
@@ -93,11 +97,13 @@ Port default **8787** (`FACTORY_PORT`). Token in URL hash → `X-Token`.
 
 ```bash
 python3 skills/factory/cockpit.py --no-open
+python3 skills/factory/cockpit.py --stop
 python3 skills/factory/constitution.py init --workdir .
 python3 skills/factory/signals.py routines validate --workdir .
 python3 skills/factory/ship.py validate --workdir .
 python3 skills/factory/ship.py run --workdir . --dry-run
 python3 skills/factory/lander.py land --check "pytest -q" --repo .
+# `--workdir` works before or after the subcommand on constitution.py and signals.py.
 python3 skills/factory/evals/evals.py gate --min-pass-rate 1.0
 python3 skills/factory/breaker.py prove . findings.json
 ```

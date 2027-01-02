@@ -32,18 +32,37 @@ class EvalsGateTest(unittest.TestCase):
                     {"id": "nif-cli#2", "task": "nif-cli", "pass": True, "checks": [{"ok": True}]},
                 ],
             }
-            # nif-cli is a regression suite task in the shipped evals.
+            # nif-cli is a capability suite task in the shipped evals.
             (home / "fake-batch.json").write_text(json.dumps(batch), encoding="utf-8")
             env = {**os.environ, "FACTORY_HOME": tmp}
             # HOME for evals is FACTORY_HOME/evals — we wrote into tmp/evals already if FACTORY_HOME=tmp
-            # evals.HOME = Path(FACTORY_HOME)/evals OR default ~/.claude/factory/evals
-            # So FACTORY_HOME should be tmp's parent? HOME = Path(FACTORY_HOME or ~/.claude/factory) / "evals"
+            # evals.HOME = Path(FACTORY_HOME)/evals OR default $CLAUDE_CONFIG_DIR/factory/evals
             # If FACTORY_HOME=tmp, HOME=tmp/evals — we created that. Good.
             # Shipped tasks are currently in the capability suite; gate still
             # fails when the pass-rate of that suite is below the threshold.
             done = run_gate("--min-pass-rate", "1.0", "--suite", "capability", "--batch", "fake-batch", env=env)
             self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
             self.assertIn("gate FAILED", done.stdout)
+
+    def test_gate_default_suite_scores_capability_batch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp) / "evals"
+            home.mkdir(parents=True)
+            batch = {
+                "batch": "default-suite",
+                "version": "deadbeef",
+                "graded": True,
+                "trials": [
+                    {"id": "nif-cli#1", "task": "nif-cli", "pass": True, "checks": [{"ok": True}]},
+                    {"id": "nif-cli#2", "task": "nif-cli", "pass": True, "checks": [{"ok": True}]},
+                ],
+            }
+            (home / "default-suite.json").write_text(json.dumps(batch), encoding="utf-8")
+            env = {**os.environ, "FACTORY_HOME": tmp}
+            done = run_gate("--min-pass-rate", "1.0", "--batch", "default-suite", env=env)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertIn("gate ok", done.stdout)
+            self.assertNotIn("no trials for suite regression", done.stdout + done.stderr)
 
 
 if __name__ == "__main__":

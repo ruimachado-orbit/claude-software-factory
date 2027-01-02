@@ -25,7 +25,7 @@ Do not record these runs with `metrics.py`, write lessons from them or pass less
 
 ## Adding tasks
 
-The best source is a delivery the user rejected: `~/.claude/factory/verdicts.json`. Rebuild the situation with invented names and data, never the real ones. The request must be clear enough that two people would agree on what passes, and must state everything that the grader checks. Include cases where the right answer is to do nothing. Run `check` afterwards. The article suggests 20 to 50 tasks; there are few so far, so grow the set whenever something real fails.
+The best source is a delivery the user rejected: `$FACTORY_HOME/verdicts.json` (default `$CLAUDE_CONFIG_DIR/factory` or `~/.claude/factory`). Rebuild the situation with invented names and data, never the real ones. The request must be clear enough that two people would agree on what passes, and must state everything that the grader checks. Include cases where the right answer is to do nothing. Run `check` afterwards. The article suggests 20 to 50 tasks; there are few so far, so grow the set whenever something real fails.
 
 ## A/B: does a change to the factory help?
 
@@ -37,4 +37,4 @@ Use this before keeping a change to `factory.js`, `SKILL.md` or anything the loo
 4. `python3 ${CLAUDE_SKILL_DIR}/evals/evals.py ab-prepare <old> <new> [--trials N] [--task ID ...]` copies both versions, gives them the labels A and B at random, and prints `scriptPath` and `args`. Pass them to Workflow exactly as printed. The workflow is not told which label is which.
 5. When it ends: `python3 ${CLAUDE_SKILL_DIR}/evals/evals.py ab-grade <batch> <output-file>`. The judge compares A and B without knowing which is which: first the pass rate, then fewer false approvals, then fewer rounds. Only then are the labels revealed. Exit code 0 means the new version won and may be kept; exit code 1 means a tie or a win for the old version, and the old one stays.
 
-The result is saved in `~/.claude/factory/evals/ab/<batch>.json` and shown in the cockpit, in "The five factory steps". With one trial per task the result is a hint; repeat with more trials before deciding on a close result.
+The result is saved in `$FACTORY_HOME/evals/ab/<batch>.json` and shown in the cockpit, in Factory extras. With one trial per task the result is a hint; repeat with more trials before deciding on a close result.

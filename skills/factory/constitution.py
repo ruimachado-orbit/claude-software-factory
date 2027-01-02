@@ -35,8 +35,35 @@ FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n(.*)\Z", re.DOTALL)
 
 # --- Minimal YAML subset (stdlib only) ---------------------------------------
 
+def _strip_inline_comment(raw):
+    """Drop an unquoted trailing ` # comment` from a YAML scalar fragment.
+
+    YAML comments must be preceded by whitespace (or start the fragment).
+    Hashes inside quotes, and hashes with no leading space (URL fragments),
+    are kept.
+    """
+    s = raw if isinstance(raw, str) else str(raw or "")
+    quote = None
+    i = 0
+    while i < len(s):
+        ch = s[i]
+        if quote:
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+            i += 1
+            continue
+        if ch == "#" and (i == 0 or s[i - 1].isspace()):
+            return s[:i].rstrip()
+        i += 1
+    return s
+
+
 def _parse_scalar(raw):
-    s = raw.strip()
+    s = _strip_inline_comment(raw).strip()
     if not s:
         return ""
     if (s[0] == s[-1]) and s[0] in "\"'":
@@ -145,6 +172,7 @@ def parse_simple_yaml(text):
     Enough for constitution frontmatter and signals/ship config. Supports
     ``|``, ``|-``, ``|+``, ``>``, ``>-``, ``>+``. A bare indicator with no
     indented body becomes an empty string (not the literal ``>-``).
+    Unquoted trailing `` # comments`` on scalar values are stripped.
     """
     lines = text.replace("\t", "  ").splitlines()
     root = {}
@@ -168,7 +196,7 @@ def parse_simple_yaml(text):
         list_item = stack[-1][2]
 
         if line.startswith("- "):
-            item_raw = line[2:].strip()
+            item_raw = _strip_inline_comment(line[2:]).strip()
             if not isinstance(container, list):
                 raise ValueError("list item without a list parent")
             if ":" in item_raw and not item_raw.startswith("["):
@@ -199,7 +227,7 @@ def parse_simple_yaml(text):
             raise ValueError(f"expected key: value, got {line!r}")
         key, _, rest = line.partition(":")
         key = key.strip()
-        rest = rest.strip()
+        rest = _strip_inline_comment(rest).strip()
 
         # Continuation keys of a list-item mapping (indent > list marker indent).
         target = list_item if isinstance(list_item, dict) and indent > stack[-1][0] else container
@@ -593,18 +621,25 @@ def amendments_log_entry(version, summary, by="human"):
 
 # --- CLI ---------------------------------------------------------------------
 
+def _workdir_parent():
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument("--workdir", default=argparse.SUPPRESS, help="project root (default: .)")
+    return parent
+
+
 def main(argv=None):
+    wd = _workdir_parent()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--workdir", default=".", help="project root (default: .)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    init = sub.add_parser("init", help="scaffold .factory/constitution.md")
+    init = sub.add_parser("init", parents=[wd], help="scaffold .factory/constitution.md")
     init.add_argument("--force", action="store_true")
     init.add_argument("--draft", action="store_true", help="seed draft notes from README.md")
 
-    sub.add_parser("show", help="print parsed constitution as JSON")
-    sub.add_parser("path", help="print the constitution path if present")
-    chk = sub.add_parser("check", help="check a text file (or stdin) for citations/violations")
+    sub.add_parser("show", parents=[wd], help="print parsed constitution as JSON")
+    sub.add_parser("path", parents=[wd], help="print the constitution path if present")
+    chk = sub.add_parser("check", parents=[wd], help="check a text file (or stdin) for citations/violations")
     chk.add_argument("--text", help="path to text to check")
     chk.add_argument("--stdin", action="store_true")
     chk.add_argument("--allow-empty-citations", action="store_true")

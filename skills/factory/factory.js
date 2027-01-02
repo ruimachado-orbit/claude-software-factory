@@ -380,7 +380,7 @@ log(`Spec written: ${spec.requirements.length} requirements, ${spec.criteria.len
 Working directory: ${job.workdir}
 Spec path: ${SPEC}
 
-1. Run: python3 "${job.constitutionHelper || ''}" check --workdir "${job.workdir}" --text "${SPEC}"
+1. Run: python3 "${job.constitutionHelper || ''}" --workdir "${job.workdir}" check --text "${SPEC}"
    If constitutionHelper is empty, look for constitution.py next to factory.js / in the skill directory, or skip with ok=true and status no_constitution when the file is missing.
 2. If the command prints JSON with ok=false or status constitution_violation, return that result (ok=false).
 3. Do not edit the constitution. You may only report.

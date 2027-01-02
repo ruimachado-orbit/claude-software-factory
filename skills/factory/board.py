@@ -8,7 +8,8 @@ external services.
 import json, os, pathlib, re, secrets, shutil, subprocess, threading, time, urllib.error, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
-HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory")
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory")
 BOARD = HOME / "board"
 IDEAS = BOARD / "ideas"
 CARDS = BOARD / "cards"
@@ -764,8 +765,13 @@ def _spec_preview(path, n=280):
         text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
-    text = re.sub(r"\s+", " ", text).strip()
-    return text[:n] + ("…" if len(text) > n else "")
+    problem = re.search(r"(?im)^##\s*Problem[^\n]*\n+(.+?)(?:\n##|\Z)", text, re.S)
+    body = problem.group(1) if problem else text
+    body = re.sub(r"[#*_`]+", "", body)
+    body = re.sub(r"\s+", " ", body).strip()
+    sentence = re.match(r"(.{12,}?[.!?])(?:\s|$)", body)
+    body = sentence.group(1) if sentence else body
+    return body[:n] + ("…" if len(body) > n else "")
 
 
 def read_spec(card_id):

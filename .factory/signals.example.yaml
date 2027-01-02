@@ -1,5 +1,5 @@
 # Copy to signals.yaml and edit.
-# Factory 2.2: named routines. A 2.1 flat web/test/schedule file still loads as
+# Factory 2.3: named routines. A 2.1 flat web/test/schedule file still loads as
 # routine "default" automatically.
 # Validate with: python3 skills/factory/signals.py validate-config
 # List / run: python3 skills/factory/signals.py routines list|run <name>
@@ -90,7 +90,7 @@ routines:
         - command: "python3 -m unittest discover -s skills/factory/tests -q"
           name: unit
       non_functional:
-        - command: "python3 skills/factory/evals/evals.py check"
+        - command: "python3 skills/factory/evals/evals.py gate --min-pass-rate 1.0"
           name: grader-integrity
           kind: cost
       behavioural: []

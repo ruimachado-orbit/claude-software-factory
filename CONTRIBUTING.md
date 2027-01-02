@@ -15,7 +15,8 @@ Thanks for helping improve Factory.
 Python 3.8+ is enough; the helpers use only the standard library.
 
 ```bash
-python3 skills/factory/evals/evals.py check
+python3 skills/factory/evals/evals.py gate --min-pass-rate 1.0
+# `evals.py check` still proves the graders; CI uses `gate`.
 python3 -m unittest discover -s skills/factory/tests
 python3 skills/factory/cockpit.py --json >/dev/null
 python3 -m py_compile skills/factory/*.py skills/factory/evals/evals.py skills/factory/evals/tasks/*/grade.py docs/demo/generate.py skills/factory/tests/*.py

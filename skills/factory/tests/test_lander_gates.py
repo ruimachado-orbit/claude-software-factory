@@ -140,6 +140,26 @@ class CombinedBreak(unittest.TestCase):
         self.assertIn("__FACTORY_LOCKED_ACCEPTANCE__", cmd)
         self.assertIn("__FACTORY_EVALS_GATE__", cmd)
 
+    def test_locked_paths_stay_inside_worktree(self):
+        root = pathlib.Path(TMP) / "lock-wt"
+        if root.exists():
+            shutil.rmtree(root)
+        root.mkdir()
+        (root / "ok_test.py").write_text("print('ok')\n", encoding="utf-8")
+        (root / "criteria-lock.json").write_text(json.dumps({
+            "files": ["ok_test.py", "../outside.py", "/etc/passwd", "nested/../../escape.py"],
+        }), encoding="utf-8")
+        cmd = lander.locked_acceptance_cmd(root)
+        self.assertIsNotNone(cmd)
+        self.assertIn("ok_test.py", cmd)
+        self.assertNotIn("../outside.py", cmd)
+        self.assertNotIn("/etc/passwd", cmd)
+        self.assertNotIn("escape.py", cmd)
+        self.assertIn("false", cmd)
+        self.assertIsNone(lander.confined_lock_path(root, "../outside.py"))
+        self.assertIsNone(lander.confined_lock_path(root, "/etc/passwd"))
+        self.assertTrue(lander.confined_lock_path(root, "ok_test.py").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

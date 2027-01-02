@@ -164,3 +164,20 @@ class BoardPromptFlags(unittest.TestCase):
         self.assertIn("--no-recurrence-stop", prompt)
         self.assertNotIn("--no-stop-on-recurring", prompt)
         self.assertIn("--budget 250000", prompt)
+
+
+class SpecPreviewTest(unittest.TestCase):
+    def setUp(self):
+        pathlib.Path(TMP).mkdir(parents=True, exist_ok=True)
+
+    def test_preview_uses_problem_sentence_without_markdown(self):
+        path = pathlib.Path(TMP) / "preview-spec.md"
+        path.write_text(
+            "# Spec\n\n## Problem and user\nOperators need JSON line items from receipt images.\n\n"
+            "## Requirements\nR1 Extract line items.\n",
+            encoding="utf-8",
+        )
+        preview = board._spec_preview(path)
+        self.assertEqual(preview, "Operators need JSON line items from receipt images.")
+        self.assertNotIn("#", preview)
+        self.assertNotIn("Problem", preview)

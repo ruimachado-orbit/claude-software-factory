@@ -16,7 +16,8 @@ import argparse, hashlib, importlib.util, json, os, pathlib, shutil, subprocess,
 
 HERE = pathlib.Path(__file__).resolve().parent
 FACTORY = HERE.parent / "factory.js"
-HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or pathlib.Path.home() / ".claude" / "factory") / "evals"
+CLAUDE = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+HOME = pathlib.Path(os.environ.get("FACTORY_HOME") or CLAUDE / "factory") / "evals"
 
 
 def tasks():
@@ -260,6 +261,13 @@ def ab_grade(a):
     raise SystemExit(0 if keep_new else 1)
 
 
+def default_gate_suite():
+    """Prefer regression once any task has graduated; otherwise score every task."""
+    if any((v.get("suite") == "regression") for v in tasks().values()):
+        return "regression"
+    return "all"
+
+
 def gate(a):
     """Cheap CI gate: grader integrity always; optional pass-rate threshold on a graded batch."""
     # Reuse check(); it SystemExits on failure.
@@ -269,7 +277,7 @@ def gate(a):
         if ex.code:
             raise
     rate = float(getattr(a, "min_pass_rate", 1.0) or 1.0)
-    suite = getattr(a, "suite", "regression") or "regression"
+    suite = getattr(a, "suite", None) or default_gate_suite()
     batch = getattr(a, "batch", None)
     if not batch:
         print(f"gate: graders ok · no batch (min-pass-rate {rate}, suite {suite})")
@@ -281,6 +289,10 @@ def gate(a):
     if not b.get("graded"):
         raise SystemExit("gate: batch is not graded yet")
     suites = {k: v["suite"] for k, v in tasks().items()}
+    # Until tasks graduate, every shipped task is capability. A regression-only
+    # filter would then score nothing and make land/CI batch gates useless.
+    if suite == "regression" and not any(v == "regression" for v in suites.values()):
+        suite = "all"
     trials = [t for t in b["trials"] if suite == "all" or suites.get(t.get("task") or t["id"].split("#")[0]) == suite]
     if not trials:
         raise SystemExit(f"gate: no trials for suite {suite} in batch {batch}")
@@ -309,7 +321,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check").set_defaults(f=check)
-    p = sub.add_parser("gate"); p.add_argument("--min-pass-rate", type=float, default=1.0); p.add_argument("--suite", choices=["all", "regression", "capability"], default="regression"); p.add_argument("--batch", default=None); p.set_defaults(f=gate)
+    p = sub.add_parser("gate"); p.add_argument("--min-pass-rate", type=float, default=1.0); p.add_argument("--suite", choices=["all", "regression", "capability"], default=None); p.add_argument("--batch", default=None); p.set_defaults(f=gate)
     p = sub.add_parser("prepare"); p.add_argument("--trials", type=int, default=3); p.add_argument("--suite", choices=["all", "regression", "capability"], default="all"); p.add_argument("--task", action="append"); p.set_defaults(f=prepare)
     p = sub.add_parser("grade"); p.add_argument("batch"); p.add_argument("file"); p.set_defaults(f=grade)
     p = sub.add_parser("ab-prepare"); p.add_argument("old"); p.add_argument("new"); p.add_argument("--trials", type=int, default=1); p.add_argument("--task", action="append"); p.set_defaults(f=ab_prepare)
